@@ -294,17 +294,9 @@ object GithubApi {
     }
 
     /**
-     * 检查更新，并把"检查失败"和"已是最新"区分开——排查启动提示不出现时需要知道是哪一种。
+     * Upstream update checks are disabled on this custom fork to avoid overwriting local builds.
      */
-    suspend fun checkUpdate(): UpdateCheckResult = try {
-        if (isNewerRelease(getLatestBuild())) UpdateCheckResult.UpdateAvailable
-        else UpdateCheckResult.UpToDate
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        logger.error(e) { "Failed to check update availability" }
-        UpdateCheckResult.Failed
-    }
+    suspend fun checkUpdate(): UpdateCheckResult = UpdateCheckResult.UpToDate
 }
 
 /**
