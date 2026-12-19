@@ -40,8 +40,10 @@ import dev.aaa1115910.bv.tv.screens.user.FollowingDramaScreen
 import dev.aaa1115910.bv.tv.screens.user.FollowingSeasonScreen
 import dev.aaa1115910.bv.tv.screens.user.HistoryScreen
 import dev.aaa1115910.bv.tv.screens.user.ToViewScreen
+import dev.aaa1115910.bv.tv.util.KeepAliveTabHost
 import dev.aaa1115910.bv.tv.util.homeNavItemsFlow
 import dev.aaa1115910.bv.tv.util.parseHomeNavItemsOrder
+import dev.aaa1115910.bv.tv.util.rememberTvLazyGridState
 import dev.aaa1115910.bv.util.Prefs
 import dev.aaa1115910.bv.util.collectAsStateLazily
 import dev.aaa1115910.bv.util.fInfo
@@ -73,14 +75,14 @@ fun HomeContent(
     val logger = KotlinLogging.logger("HomeContent")
     val navSwitchMode by Prefs.navSwitchModeFlow.collectAsStateLazily { Prefs.navSwitchMode }
 
-    val recommendState = rememberLazyGridState()
-    val popularState = rememberLazyGridState()
-    val dynamicState = rememberLazyGridState()
+    val recommendState = rememberTvLazyGridState()
+    val popularState = rememberTvLazyGridState()
+    val dynamicState = rememberTvLazyGridState()
     val dynamicAllState = rememberLazyStaggeredGridState()
     // Three grids inside OtherFavorite: articles / folders / expanded folder items
-    val otherFavoriteArticleState = rememberLazyGridState()
-    val otherFavoriteFolderState = rememberLazyGridState()
-    val otherFavoriteContentState = rememberLazyGridState()
+    val otherFavoriteArticleState = rememberTvLazyGridState()
+    val otherFavoriteFolderState = rememberTvLazyGridState()
+    val otherFavoriteContentState = rememberTvLazyGridState()
 
     var focusOnContent by remember { mutableStateOf(false) }
     var topNavHasFocus by remember { mutableStateOf(false) }
@@ -126,7 +128,7 @@ fun HomeContent(
         if (selectedTab == HomeTopNavItem.OtherFavorite) koinViewModel() else null
 
     fun initData() {
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             when (selectedTab) {
                 HomeTopNavItem.Recommend -> {
                     val vm = recommendViewModel ?: return@launch
@@ -154,7 +156,7 @@ fun HomeContent(
         currentSelectedTabs[DrawerItem.Home] = selectedTab.ordinal
         loadJob?.cancel()
         loadJob = scope.launch(Dispatchers.IO) {
-            delay(150L)
+            delay(60L)
             initData()
         }
     }
@@ -276,72 +278,78 @@ fun HomeContent(
                 .fillMaxSize()
                 .onFocusChanged { focusOnContent = it.hasFocus }
         ) {
-            when (selectedTab) {
-                HomeTopNavItem.Recommend -> RecommendScreen(lazyGridState = recommendState)
-                HomeTopNavItem.Popular -> PopularScreen(lazyGridState = popularState)
-                HomeTopNavItem.Dynamics -> {
-                    if (userViewModel.isLogin) {
-                        DynamicsScreen(lazyGridState = dynamicState, allState = dynamicAllState)
-                    } else {
-                        LoginRequiredScreen()
+            KeepAliveTabHost(
+                currentTab = selectedTab,
+                modifier = Modifier.fillMaxSize(),
+                maxCachedTabs = 4
+            ) { tab ->
+                when (tab) {
+                    HomeTopNavItem.Recommend -> RecommendScreen(lazyGridState = recommendState)
+                    HomeTopNavItem.Popular -> PopularScreen(lazyGridState = popularState)
+                    HomeTopNavItem.Dynamics -> {
+                        if (userViewModel.isLogin) {
+                            DynamicsScreen(lazyGridState = dynamicState, allState = dynamicAllState)
+                        } else {
+                            LoginRequiredScreen()
+                        }
                     }
-                }
-                HomeTopNavItem.Favorite -> {
-                    if (userViewModel.isLogin) {
-                        FavoriteScreen(showPageTitle = false)
-                    } else {
-                        LoginRequiredScreen()
+                    HomeTopNavItem.Favorite -> {
+                        if (userViewModel.isLogin) {
+                            FavoriteScreen(showPageTitle = false)
+                        } else {
+                            LoginRequiredScreen()
+                        }
                     }
-                }
-                HomeTopNavItem.FollowingSeason -> {
-                    if (userViewModel.isLogin) {
-                        FollowingSeasonScreen(
-                            showPageTitle = false,
-                            topTabFocusRequester = navFocusRequester
-                        )
-                    } else {
-                        LoginRequiredScreen()
+                    HomeTopNavItem.FollowingSeason -> {
+                        if (userViewModel.isLogin) {
+                            FollowingSeasonScreen(
+                                showPageTitle = false,
+                                topTabFocusRequester = navFocusRequester
+                            )
+                        } else {
+                            LoginRequiredScreen()
+                        }
                     }
-                }
-                HomeTopNavItem.FollowingDrama -> {
-                    if (userViewModel.isLogin) {
-                        FollowingDramaScreen(
-                            showPageTitle = false,
-                            topTabFocusRequester = navFocusRequester
-                        )
-                    } else {
-                        LoginRequiredScreen()
+                    HomeTopNavItem.FollowingDrama -> {
+                        if (userViewModel.isLogin) {
+                            FollowingDramaScreen(
+                                showPageTitle = false,
+                                topTabFocusRequester = navFocusRequester
+                            )
+                        } else {
+                            LoginRequiredScreen()
+                        }
                     }
-                }
-                HomeTopNavItem.History -> {
-                    if (userViewModel.isLogin) {
-                        HistoryScreen(
-                            showPageTitle = false,
-                            topTabFocusRequester = navFocusRequester
-                        )
-                    } else {
-                        LoginRequiredScreen()
+                    HomeTopNavItem.History -> {
+                        if (userViewModel.isLogin) {
+                            HistoryScreen(
+                                showPageTitle = false,
+                                topTabFocusRequester = navFocusRequester
+                            )
+                        } else {
+                            LoginRequiredScreen()
+                        }
                     }
-                }
-                HomeTopNavItem.ToView -> {
-                    if (userViewModel.isLogin) {
-                        ToViewScreen(
-                            showPageTitle = false,
-                            topTabFocusRequester = navFocusRequester
-                        )
-                    } else {
-                        LoginRequiredScreen()
+                    HomeTopNavItem.ToView -> {
+                        if (userViewModel.isLogin) {
+                            ToViewScreen(
+                                showPageTitle = false,
+                                topTabFocusRequester = navFocusRequester
+                            )
+                        } else {
+                            LoginRequiredScreen()
+                        }
                     }
-                }
-                HomeTopNavItem.OtherFavorite -> {
-                    if (userViewModel.isLogin) {
-                        OtherFavoriteScreen(
-                            articleGridState = otherFavoriteArticleState,
-                            folderGridState = otherFavoriteFolderState,
-                            contentGridState = otherFavoriteContentState
-                        )
-                    } else {
-                        LoginRequiredScreen()
+                    HomeTopNavItem.OtherFavorite -> {
+                        if (userViewModel.isLogin) {
+                            OtherFavoriteScreen(
+                                articleGridState = otherFavoriteArticleState,
+                                folderGridState = otherFavoriteFolderState,
+                                contentGridState = otherFavoriteContentState
+                            )
+                        } else {
+                            LoginRequiredScreen()
+                        }
                     }
                 }
             }

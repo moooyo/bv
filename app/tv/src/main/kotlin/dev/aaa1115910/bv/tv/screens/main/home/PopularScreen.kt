@@ -56,7 +56,7 @@ fun PopularScreen(
     val videoInfoRepository: VideoInfoRepository = koinInject()
     var currentFocusedIndex by remember { mutableIntStateOf(0) }
     val shouldLoadMore by remember {
-        derivedStateOf { popularViewModel.popularVideoList.isNotEmpty() && currentFocusedIndex + 12 > popularViewModel.popularVideoList.size }
+        derivedStateOf { popularViewModel.popularVideoList.isNotEmpty() && currentFocusedIndex + 16 > popularViewModel.popularVideoList.size }
     }
 
     val onClickVideo: (UgcItem) -> Unit = { ugcItem ->
@@ -149,7 +149,7 @@ fun PopularScreen(
                 )
             }
 
-            if (popularViewModel.loading) {
+            if (popularViewModel.loading && popularViewModel.popularVideoList.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = "loading") {
                     Box(
                         modifier = Modifier.fillMaxSize(),

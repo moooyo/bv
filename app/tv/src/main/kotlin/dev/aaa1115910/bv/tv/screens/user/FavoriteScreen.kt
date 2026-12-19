@@ -107,7 +107,7 @@ fun FavoriteScreen(
     val defaultFocusRequester = remember { FocusRequester() }
     var focusOnTabs by remember { mutableStateOf(true) }
     var focusOnGrid by remember { mutableStateOf(false) }
-    val lazyGridState = rememberLazyGridState()
+    val lazyGridState = dev.aaa1115910.bv.tv.util.rememberTvLazyGridState()
     val favoriteTopNavItems = favoriteViewModel.favoriteFolderMetadataList.map(::FavoriteFolderTopNavItem)
 
     var deleteMode by remember { mutableStateOf(false) }

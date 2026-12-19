@@ -38,6 +38,7 @@ import dev.aaa1115910.bv.tv.component.videocard.SmallVideoCard
 import dev.aaa1115910.bv.tv.util.keepGridFocus
 import dev.aaa1115910.bv.tv.util.onMenuKeyDown
 import dev.aaa1115910.bv.tv.util.ProvideListBringIntoViewSpec
+import dev.aaa1115910.bv.tv.util.rememberTvLazyGridState
 import dev.aaa1115910.bv.repository.VideoInfoRepository
 import dev.aaa1115910.bv.viewmodel.home.RecommendViewModel
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +49,7 @@ import org.koin.compose.koinInject
 @Composable
 fun RecommendScreen(
     modifier: Modifier = Modifier,
-    lazyGridState: LazyGridState = rememberLazyGridState(),
+    lazyGridState: LazyGridState = rememberTvLazyGridState(),
     recommendViewModel: RecommendViewModel = koinViewModel()
 ) {
     val context = LocalContext.current
@@ -56,27 +57,29 @@ fun RecommendScreen(
     val videoInfoRepository: VideoInfoRepository = koinInject()
     var currentFocusedIndex by remember { mutableIntStateOf(0) }
     val shouldLoadMore by remember {
-        derivedStateOf { recommendViewModel.recommendVideoList.isNotEmpty() && currentFocusedIndex + 12 > recommendViewModel.recommendVideoList.size }
+        derivedStateOf { recommendViewModel.recommendVideoList.isNotEmpty() && currentFocusedIndex + 16 > recommendViewModel.recommendVideoList.size }
     }
 
-    val onClickVideo: (UgcItem) -> Unit = { ugcItem ->
-        videoInfoRepository.setPreloadedVideoList(
-            recommendViewModel.recommendVideoList.map { item ->
-                VideoCardData(
-                    avid = item.aid,
-                    title = item.title,
-                    cover = item.cover,
-                    upName = item.author,
-                    upId = item.authorId,
-                    play = if (item.play == -1L) null else item.play,
-                    danmaku = if (item.danmaku == -1) null else item.danmaku,
-                    time = item.duration * 1000L,
-                    pubTime = item.pubTime,
-                    isInteractive = item.isInteractive
-                )
-            }
-        )
-        VideoInfoActivity.actionStart(context, ugcItem.aid)
+    val onClickVideo: (UgcItem) -> Unit = remember(context, videoInfoRepository, recommendViewModel) {
+        { ugcItem ->
+            videoInfoRepository.setPreloadedVideoList(
+                recommendViewModel.recommendVideoList.map { item ->
+                    VideoCardData(
+                        avid = item.aid,
+                        title = item.title,
+                        cover = item.cover,
+                        upName = item.author,
+                        upId = item.authorId,
+                        play = if (item.play == -1L) null else item.play,
+                        danmaku = if (item.danmaku == -1) null else item.danmaku,
+                        time = item.duration * 1000L,
+                        pubTime = item.pubTime,
+                        isInteractive = item.isInteractive
+                    )
+                }
+            )
+            VideoInfoActivity.actionStart(context, ugcItem.aid)
+        }
     }
 
     // 长按菜单状态
@@ -86,12 +89,14 @@ fun RecommendScreen(
     var menuUpName by remember { mutableStateOf("") }
     var menuUpFace by remember { mutableStateOf("") }
 
-    val onLongClickVideo: (UgcItem) -> Unit = { ugcItem ->
-        menuAid = ugcItem.aid
-        menuUpId = ugcItem.authorId
-        menuUpName = ugcItem.author
-        menuUpFace = ugcItem.authorFace
-        showVideoActionMenu = true
+    val onLongClickVideo: (UgcItem) -> Unit = remember {
+        { ugcItem ->
+            menuAid = ugcItem.aid
+            menuUpId = ugcItem.authorId
+            menuUpName = ugcItem.author
+            menuUpFace = ugcItem.authorFace
+            showVideoActionMenu = true
+        }
     }
 
     //不能直接使用 LaunchedEffect(currentFocusedIndex)，会导致整个页面重组
@@ -150,7 +155,7 @@ fun RecommendScreen(
                 )
             }
 
-            if (recommendViewModel.loading) {
+            if (recommendViewModel.loading && recommendViewModel.recommendVideoList.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = "loading") {
                     Box(
                         modifier = Modifier.fillMaxSize(),

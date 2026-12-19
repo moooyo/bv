@@ -77,7 +77,7 @@ fun ToViewScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val videoInfoRepository: VideoInfoRepository = koinInject()
-    val lazyGridState = rememberLazyGridState()
+    val lazyGridState = dev.aaa1115910.bv.tv.util.rememberTvLazyGridState()
     var currentIndex by remember { mutableIntStateOf(0) }
     val showLargeTitle by remember { derivedStateOf { currentIndex < 4 } }
     val titleFontSize = if (showPageTitle) {

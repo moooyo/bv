@@ -27,7 +27,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import dev.aaa1115910.bv.tv.component.TopNav
 import dev.aaa1115910.bv.tv.component.UgcTopNavItem
 import dev.aaa1115910.bv.tv.screens.main.ugc.UgcRegionScaffold
+import dev.aaa1115910.bv.tv.util.KeepAliveTabHost
 import dev.aaa1115910.bv.tv.util.parseUgcTopNavItemsOrder
+import dev.aaa1115910.bv.tv.util.rememberTvLazyGridState
 import dev.aaa1115910.bv.tv.util.ugcNavItemsFlow
 import dev.aaa1115910.bv.util.Prefs
 import dev.aaa1115910.bv.util.collectAsStateLazily
@@ -199,10 +201,17 @@ fun UgcContent(
                 .fillMaxSize()
                 .onFocusChanged { focusOnContent = it.hasFocus }
         ) {
-            UgcRegionScaffold(
-                lazyGridState = currentLazyGridState,
-                ugcViewModel = activeViewModel
-            )
+            KeepAliveTabHost(
+                currentTab = selectedTab,
+                modifier = Modifier.fillMaxSize(),
+                maxCachedTabs = 3
+            ) { tab ->
+                val tabGridState = rememberTvLazyGridState()
+                UgcRegionScaffold(
+                    lazyGridState = tabGridState,
+                    ugcViewModel = ugcViewModelFor(tab)
+                )
+            }
         }
     }
 }

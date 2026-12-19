@@ -199,7 +199,7 @@ fun UgcRegionScaffold(
                 )
             }
 
-            if (ugcViewModel.updating) {
+            if (ugcViewModel.updating && ugcViewModel.ugcItems.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = "loading") {
                     Box(
                         modifier = Modifier
