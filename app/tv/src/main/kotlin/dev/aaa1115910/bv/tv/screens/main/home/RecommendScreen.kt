@@ -127,7 +127,8 @@ fun RecommendScreen(
         ) {
             itemsIndexed(
                 items = recommendViewModel.recommendVideoList,
-                key = { index, item -> "$index-av-${item.aid}" }
+                key = { index, item -> "$index-av-${item.aid}" },
+                contentType = { _, _ -> "video_card" }
             ) { index, item ->
                 SmallVideoCard(
                     data = remember(item.aid) {
@@ -150,7 +151,7 @@ fun RecommendScreen(
             }
 
             if (recommendViewModel.loading) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "loading") {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center

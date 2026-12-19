@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -181,6 +180,13 @@ private fun CoverBottomInfo(
     }
 }
 
+private val CardCoverBottomGradient = Brush.verticalGradient(
+    colors = listOf(
+        Color.Transparent,
+        Color.Black.copy(alpha = 0.8f)
+    )
+)
+
 @Composable
 fun CardCover(
     modifier: Modifier = Modifier,
@@ -188,24 +194,23 @@ fun CardCover(
     play: String,
     danmaku: String,
     time: String,
-    badges: List<String> = emptyList()
+    badges: List<String> = emptyList(),
+    showInfo: Boolean = true
 ) {
     val context = LocalContext.current
     val imageModel = remember(cover) {
         ImageRequest.Builder(context)
             .data(cover.resizedImageUrl(ImageSize.SmallVideoCardCover))
-            // AsyncImage 使用测量后的卡片尺寸作为解码尺寸。
+            // Use the card's measured bounds for downsampling without exact scaling overhead.
             .precision(Precision.INEXACT)
             .crossfade(false)
             .build()
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier,
         contentAlignment = Alignment.BottomCenter
     ) {
-        val showInfo = maxWidth > 160.dp
-
         AsyncImage(
             modifier = Modifier
                 .fillMaxWidth()
@@ -263,20 +268,12 @@ fun CardCover(
                 }
             }
         }
-        // 只有需要显示时才创建阴影和信息组件
         if (showInfo) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.8f)
-                            )
-                        )
-                    )
+                    .background(CardCoverBottomGradient)
             )
 
             CoverBottomInfo(

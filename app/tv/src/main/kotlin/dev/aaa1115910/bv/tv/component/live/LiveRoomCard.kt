@@ -45,6 +45,10 @@ import dev.aaa1115910.bv.util.ImageSize
 import dev.aaa1115910.bv.util.ifElse
 import dev.aaa1115910.bv.util.resizedImageUrl
 
+private val LiveCardBottomGradient = Brush.verticalGradient(
+    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))
+)
+
 @Composable
 fun LiveRoomCard(
     modifier: Modifier = Modifier,
@@ -53,20 +57,17 @@ fun LiveRoomCard(
     onLongClick: () -> Unit = {},
     onFocus: () -> Unit = {}
 ) {
-    var hasFocus by remember { mutableStateOf(false) }
-
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged {
-                hasFocus = it.isFocused
-                if (hasFocus) onFocus()
+                if (it.isFocused) onFocus()
             },
         onClick = onClick,
         onLongClick = onLongClick,
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
-            focusedContainerColor = if (hasFocus) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.2f) else Color.Transparent,
+            focusedContainerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.2f),
             pressedContainerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.2f)
         ),
         shape = ClickableSurfaceDefaults.shape(shape = MaterialTheme.shapes.medium),
@@ -101,7 +102,7 @@ fun LiveRoomCard(
                     .clip(MaterialTheme.shapes.medium)
             ) {
                 AsyncImage(
-                    model = data.cover.resizedImageUrl(ImageSize.LargeCover),
+                    model = data.cover.resizedImageUrl(ImageSize.SmallVideoCardCover),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
@@ -113,11 +114,7 @@ fun LiveRoomCard(
                         .fillMaxWidth()
                         .height(60.dp)
                         .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))
-                            )
-                        )
+                        .background(LiveCardBottomGradient)
                 )
 
                 // 直播中标识（仅开播时显示）

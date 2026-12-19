@@ -139,11 +139,9 @@ fun TopNav(
 
     LaunchedEffect(selectedNav) {
         val nav = selectedNav.takeIf { it in items } ?: return@LaunchedEffect
-        delay(200)
+        delay(80)
         lastNotifiedNav = nav
         onSelectedChanged(nav)
-        // 别急着向下移动焦点，动画还没结束
-        delay(400)
         tabMoved = true
     }
 
