@@ -13,8 +13,10 @@ import androidx.compose.ui.layout.layoutId
 
 @OptIn(ExperimentalFoundationApi::class)
 private val TvGridCacheWindow = LazyLayoutCacheWindow(
-    aheadFraction = 1.0f,
-    behindFraction = 0.5f
+    // Prefetch roughly one row ahead/behind to warm scrolling without
+    // overloading 4-core Cortex-A55 TV boxes during rapid D-pad presses.
+    aheadFraction = 0.35f,
+    behindFraction = 0.25f
 )
 
 /**

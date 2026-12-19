@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -103,11 +104,17 @@ fun SmallVideoCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 3.dp, start = 3.dp, end = 3.dp),
+                .padding(top = 3.dp, start = 3.dp, end = 3.dp)
+                // Isolate the static card interior in its own RenderNode so focus
+                // border/background changes do not re-record cover, icons, and text.
+                .graphicsLayer {},
         ) {
+            val coverShape = MaterialTheme.shapes.medium
             CardCover(
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.medium),
+                modifier = Modifier.graphicsLayer {
+                    shape = coverShape
+                    clip = true
+                },
                 cover = data.cover,
                 play = data.playString,
                 danmaku = data.danmakuString,
@@ -180,12 +187,7 @@ private fun CoverBottomInfo(
     }
 }
 
-private val CardCoverBottomGradient = Brush.verticalGradient(
-    colors = listOf(
-        Color.Transparent,
-        Color.Black.copy(alpha = 0.8f)
-    )
-)
+private val CardCoverBottomScrim = Color.Black.copy(alpha = 0.56f)
 
 @Composable
 fun CardCover(
@@ -272,8 +274,8 @@ fun CardCover(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .background(CardCoverBottomGradient)
+                    .height(34.dp)
+                    .background(CardCoverBottomScrim)
             )
 
             CoverBottomInfo(
