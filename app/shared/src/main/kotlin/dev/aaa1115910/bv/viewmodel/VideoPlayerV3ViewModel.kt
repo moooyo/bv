@@ -33,6 +33,7 @@ import dev.aaa1115910.biliapi.http.entity.live.OnlineRankCountEvent
 import dev.aaa1115910.biliapi.http.entity.live.WatchedChangeEvent
 import dev.aaa1115910.biliapi.http.entity.live.PopularityChangeEvent
 import dev.aaa1115910.biliapi.repositories.VideoPlayRepository
+import dev.aaa1115910.biliapi.util.AvBvConverter
 import dev.aaa1115910.biliapi.websocket.LiveDataWebSocket
 import dev.aaa1115910.bilisubtitle.SubtitleParser
 import dev.aaa1115910.bilisubtitle.entity.SubtitleItem
@@ -50,9 +51,11 @@ import dev.aaa1115910.bv.player.entity.PlayerDefaultStartPosition
 import dev.aaa1115910.bv.player.entity.PortraitVideoFixMode
 import dev.aaa1115910.bv.player.entity.RequestState
 import dev.aaa1115910.bv.player.entity.Resolution
+import dev.aaa1115910.bv.player.entity.SponsorBlockSegment
 import dev.aaa1115910.bv.player.entity.VideoAspectRatio
 import dev.aaa1115910.bv.player.entity.VideoCodec
 import dev.aaa1115910.bv.player.entity.VideoListInteractiveNode
+import dev.aaa1115910.bv.repository.SponsorBlockRepository
 import dev.aaa1115910.bv.player.entity.VideoListItemData
 import dev.aaa1115910.bv.player.entity.VideoRotation
 import dev.aaa1115910.bv.player.entity.toAudioLoudness
@@ -164,6 +167,11 @@ class VideoPlayerV3ViewModel(
         // 清理点播CDN URL刷新任务
         cancelPlayUrlAutoRefresh(caller)
 
+        // 清理空降助手请求任务
+        sponsorBlockJob?.cancel()
+        sponsorBlockJob = null
+        sponsorBlockSegments = emptyList()
+
         // 清理直播弹幕资源
         stopLiveDanmaku()
 
@@ -200,6 +208,8 @@ class VideoPlayerV3ViewModel(
     val danmakuMasks = mutableStateListOf<DanmakuMaskSegment>()
     var videoShot: VideoShot? by mutableStateOf(null)
     var clipInfoList: List<ClipInfo> by mutableStateOf(emptyList())
+    var sponsorBlockSegments: List<SponsorBlockSegment> by mutableStateOf(emptyList())
+    private var sponsorBlockJob: Job? = null
 
     var availableQuality = mutableStateListOf<Resolution>()
     var availableVideoCodec = mutableStateListOf<VideoCodec>()
@@ -574,6 +584,8 @@ class VideoPlayerV3ViewModel(
             if (lastPlayEnabledSubtitle) {
                 logger.info { "Subtitle is enabled, next video will enable subtitle automatic" }
             }
+
+            loadSponsorBlockSegments(avid, cid)
 
             loadPlayUrl(
                 avid,
@@ -1665,6 +1677,32 @@ class VideoPlayerV3ViewModel(
         }
     }
 
+    private fun loadSponsorBlockSegments(avid: Long, cid: Long) {
+        sponsorBlockJob?.cancel()
+        sponsorBlockJob = null
+        sponsorBlockSegments = emptyList()
+        if (!Prefs.enableSponsorBlock || isLive || avid <= 0L) return
+
+        val bvid = runCatching { AvBvConverter.av2bv(avid) }.getOrNull().orEmpty()
+        if (bvid.isBlank()) return
+
+        sponsorBlockJob = viewModelScope.launch(Dispatchers.IO) {
+            runCatchingCancellable {
+                val segments = SponsorBlockRepository.fetchSkipSegments(bvid = bvid, cid = cid)
+                withContext(Dispatchers.Main) {
+                    if (currentAid == avid && currentCid == cid && !isLive) {
+                        sponsorBlockSegments = segments
+                    }
+                }
+                if (segments.isNotEmpty()) {
+                    logger.fInfo { "Loaded ${segments.size} SponsorBlock segments for $bvid (cid=$cid)" }
+                }
+            }.onFailure {
+                logger.debug { "Load SponsorBlock segments failed: ${it.message}" }
+            }
+        }
+    }
+
     private suspend fun updateVideoShot() {
         withContext(Dispatchers.Main) { videoShot = null }
         runCatchingCancellable {
@@ -1856,6 +1894,9 @@ class VideoPlayerV3ViewModel(
         videoPlayer?.isLive = true
         // 直播没有响度元数据，明确旁路，避免沿用上一条点播的增益
         pushAudioLoudness(null)
+        sponsorBlockJob?.cancel()
+        sponsorBlockJob = null
+        sponsorBlockSegments = emptyList()
 
         viewModelScope.launch(Dispatchers.IO) {
             logger.fInfo { "Load live stream with quality: roomId=$roomId, qn=$qn" }

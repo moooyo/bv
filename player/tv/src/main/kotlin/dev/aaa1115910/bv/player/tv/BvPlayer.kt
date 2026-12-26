@@ -71,6 +71,7 @@ import dev.aaa1115910.bv.player.entity.VideoPlayerStateData
 import dev.aaa1115910.bv.player.entity.DefaultStartPosition
 import dev.aaa1115910.bv.player.tv.controller.SkipEdTip
 import dev.aaa1115910.bv.player.tv.controller.SkipOpTip
+import dev.aaa1115910.bv.player.tv.controller.SkipTip
 import dev.aaa1115910.bv.player.tv.controller.VideoPlayerController
 import dev.aaa1115910.bv.util.countDownTimer
 import dev.aaa1115910.bv.util.fInfo
@@ -209,10 +210,19 @@ fun BvPlayer(
     var skipEdTipText by remember { mutableStateOf("即将跳过片尾") }
     var processedClipIndices by remember { mutableStateOf(setOf<Int>()) }
 
+    // 空降助手（SponsorBlock）跳过状态
+    var showSponsorSkipTip by remember { mutableStateOf(false) }
+    var sponsorSkipTipText by remember { mutableStateOf("") }
+    var sponsorSkipTipJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var processedSponsorSegmentIds by remember { mutableStateOf(setOf<String>()) }
+
     // 使用 rememberUpdatedState 来跟踪 clipInfoList 和 skipPgcIntroOutro 的最新值
     // 这样可以在非 Composable 上下文（定时器回调）中读取到最新值
     val currentClipInfoList by rememberUpdatedState(videoPlayerConfigData.clipInfoList)
     val currentSkipPgcIntroOutro by rememberUpdatedState(videoPlayerConfigData.skipPgcIntroOutro)
+    val currentSponsorBlockSegments by rememberUpdatedState(videoPlayerConfigData.sponsorBlockSegments)
+    val currentEnableSponsorBlock by rememberUpdatedState(videoPlayerConfigData.enableSponsorBlock)
+    val currentSponsorAutoSkipCategories by rememberUpdatedState(videoPlayerConfigData.sponsorBlockAutoSkipCategories)
 
     // 当 clipInfoList 变化时，重置已处理的 clip 索引
     // 这确保了切换到新视频时，跳过片头/片尾功能能够正常工作
@@ -220,9 +230,62 @@ fun BvPlayer(
         processedClipIndices = emptySet()
     }
 
-    // 跳过片头片尾检测任务
+    LaunchedEffect(videoPlayerConfigData.sponsorBlockSegments, videoPlayerConfigData.currentVideoCid) {
+        processedSponsorSegmentIds = emptySet()
+        sponsorSkipTipJob?.cancel()
+        sponsorSkipTipJob = null
+        showSponsorSkipTip = false
+    }
+
+    // 跳过片头片尾与空降助手检测任务
     val checkSkipTask: (Long) -> Unit = { positionMs ->
-        // 使用 rememberUpdatedState 获取最新值
+        // 1. 空降助手（SponsorBlock）精确毫秒级跳过
+        if (currentEnableSponsorBlock &&
+            !currentConfigData.isLive &&
+            currentSponsorBlockSegments.isNotEmpty() &&
+            isPlaying
+        ) {
+            val matched = currentSponsorBlockSegments.firstOrNull { segment ->
+                segment.uuid !in processedSponsorSegmentIds &&
+                    segment.category in currentSponsorAutoSkipCategories &&
+                    positionMs >= segment.startMs &&
+                    positionMs < (segment.endMs - 500L)
+            }
+            if (matched != null) {
+                processedSponsorSegmentIds = processedSponsorSegmentIds + matched.uuid
+                val totalDur = videoPlayer.duration.coerceAtLeast(0L)
+                val targetMs = if (totalDur > 0L && matched.endMs >= totalDur - 1_000L) {
+                    (totalDur - 500L).coerceAtLeast(positionMs)
+                } else {
+                    matched.endMs
+                }
+                scope.launch(Dispatchers.Main) {
+                    videoPlayer.seekTo(targetMs)
+                    danmakuView.notifySeek(targetMs)
+                    if (!videoPlayer.isPlaying) {
+                        videoPlayer.start()
+                    }
+                    seekState.position = targetMs
+                    val dur = videoPlayer.duration.coerceAtLeast(0L)
+                    val bufPct = videoPlayer.bufferedPercentage.coerceIn(0, 100)
+                    val bufPos = if (dur > 0L) dur * bufPct / 100L else 0L
+                    lastPlaybackSyncAtMs.set(SystemClock.elapsedRealtime())
+                    lastReportedDurationMs.set(dur)
+                    currentOnPlaybackStateChange(true, false, targetMs, dur, bufPos)
+
+                    val sec = matched.durationSec.coerceAtLeast(1)
+                    sponsorSkipTipText = "空降成功 · 已跳过${matched.category.skipTipLabel} (${sec}s)"
+                    showSponsorSkipTip = true
+                    sponsorSkipTipJob?.cancel()
+                    sponsorSkipTipJob = launch {
+                        delay(3_000)
+                        showSponsorSkipTip = false
+                    }
+                }
+            }
+        }
+
+        // 2. PGC 官方片头片尾跳过
         if (currentSkipPgcIntroOutro && currentClipInfoList.isNotEmpty() && isPlaying) {
             val currentPosition = (positionMs / 1000).toInt()  // 毫秒转秒
             currentClipInfoList.forEachIndexed { index, clipInfo ->
@@ -960,6 +1023,13 @@ fun BvPlayer(
                     modifier = Modifier.align(Alignment.BottomStart),
                     show = true,
                     text = skipEdTipText
+                )
+            }
+            if (showSponsorSkipTip) {
+                SkipTip(
+                    modifier = Modifier.align(Alignment.BottomStart),
+                    show = true,
+                    text = sponsorSkipTipText
                 )
             }
         }

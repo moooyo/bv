@@ -20,6 +20,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
+import dev.aaa1115910.bv.player.entity.SponsorBlockSegment
 import dev.aaa1115910.bv.player.seekbar.SeekBar
 import dev.aaa1115910.bv.player.seekbar.SeekBarThumb
 import dev.aaa1115910.bv.player.seekbar.SeekMoveState
@@ -37,7 +38,8 @@ fun VideoSeekBar(
     moveState: SeekMoveState = SeekMoveState.Idle,
     showPosition: Boolean = false,
     isFocused: Boolean = false,
-    strokeWidth: Dp = 0.dp
+    strokeWidth: Dp = 0.dp,
+    sponsorSegments: List<SponsorBlockSegment> = emptyList(),
 ) {
     VideoSeekBar(
         modifier = modifier,
@@ -55,7 +57,8 @@ fun VideoSeekBar(
             )
         },
         isFocused = isFocused,
-        strokeWidth = strokeWidth
+        strokeWidth = strokeWidth,
+        sponsorSegments = sponsorSegments,
     )
 }
 
@@ -70,7 +73,8 @@ private fun VideoSeekBar(
     showPosition: Boolean = false,
     thumb: (@Composable (Modifier) -> Unit)? = null,
     isFocused: Boolean = false,
-    strokeWidth: Dp = 0.dp
+    strokeWidth: Dp = 0.dp,
+    sponsorSegments: List<SponsorBlockSegment> = emptyList(),
 ) {
     BoxWithConstraints(
         modifier = modifier
@@ -100,7 +104,8 @@ private fun VideoSeekBar(
                 bufferedPercentage = bufferedPercentage,
                 colors = colors,
                 height = if (strokeWidth > 0.dp) strokeWidth else 10.dp,
-                strokeWidth = if (strokeWidth > 0.dp) strokeWidth else if (isFocused) 10.dp else 4.dp
+                strokeWidth = if (strokeWidth > 0.dp) strokeWidth else if (isFocused) 10.dp else 4.dp,
+                sponsorSegments = sponsorSegments,
             )
             thumb?.invoke(
                 Modifier
