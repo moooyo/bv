@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.inset
@@ -32,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.aaa1115910.bv.player.entity.SponsorBlockSegment
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.sin
@@ -191,7 +193,8 @@ fun SeekBar(
     bufferedPercentage: Int,
     colors: SliderColors = SliderDefaults.colors(),
     height: Dp = 10.dp,
-    strokeWidth: Dp = height
+    strokeWidth: Dp = height,
+    sponsorSegments: List<SponsorBlockSegment> = emptyList(),
 ) {
     val density = LocalDensity.current
     val strokeWidthPx = with(density) { strokeWidth.roundToPx().toFloat() }
@@ -200,6 +203,7 @@ fun SeekBar(
             .fillMaxWidth()
             .height(height)
     ) {
+        val safeDuration = max(duration.toFloat(), 1f)
         drawLine(
             color = colors.inactiveTrackColor,
             start = Offset(0f, center.y),
@@ -217,10 +221,24 @@ fun SeekBar(
         drawLine(
             color = colors.activeTrackColor,
             start = Offset(0f, center.y),
-            end = Offset(size.width * (position / duration.toFloat()), center.y),
+            end = Offset(size.width * (position / safeDuration), center.y),
             strokeWidth = strokeWidthPx,
             cap = StrokeCap.Round
         )
+        if (duration > 0L && sponsorSegments.isNotEmpty()) {
+            sponsorSegments.forEach { segment ->
+                val startX = (size.width * (segment.startMs / safeDuration)).coerceIn(0f, size.width)
+                val endX = (size.width * (segment.endMs / safeDuration)).coerceIn(startX, size.width)
+                val drawEndX = max(endX, (startX + 2f).coerceAtMost(size.width))
+                drawLine(
+                    color = Color(segment.category.colorArgb).copy(alpha = 0.85f),
+                    start = Offset(startX, center.y),
+                    end = Offset(drawEndX, center.y),
+                    strokeWidth = strokeWidthPx,
+                    cap = StrokeCap.Butt
+                )
+            }
+        }
     }
 }
 

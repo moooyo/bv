@@ -98,6 +98,14 @@ fun PlayerSetting(
     var playerSwitchCdnOnBuffering by remember { mutableStateOf(Prefs.playerSwitchCdnOnBuffering) }
     var playerAudioBalanceLevel by remember { mutableStateOf(Prefs.playerAudioBalanceLevel) }
     var skipPgcIntroOutro by remember { mutableStateOf(Prefs.skipPgcIntroOutro) }
+    var enableSponsorBlock by remember { mutableStateOf(Prefs.enableSponsorBlock) }
+    var sbSkipSponsor by remember { mutableStateOf(Prefs.sponsorBlockSkipSponsor) }
+    var sbSkipSelfPromo by remember { mutableStateOf(Prefs.sponsorBlockSkipSelfPromo) }
+    var sbSkipIntro by remember { mutableStateOf(Prefs.sponsorBlockSkipIntro) }
+    var sbSkipOutro by remember { mutableStateOf(Prefs.sponsorBlockSkipOutro) }
+    var sbSkipInteraction by remember { mutableStateOf(Prefs.sponsorBlockSkipInteraction) }
+    var sbSkipOther by remember { mutableStateOf(Prefs.sponsorBlockSkipOther) }
+    var sbShowMarkers by remember { mutableStateOf(Prefs.sponsorBlockShowMarkers) }
     var showControllerButtonDialog by remember { mutableStateOf(false) }
     var defaultSubtitle by remember { mutableStateOf(Prefs.defaultSubtitle) }
     var defaultLiveCodec by remember { mutableStateOf(Prefs.defaultLiveCodec) }
@@ -356,6 +364,96 @@ fun PlayerSetting(
                         Prefs.skipPgcIntroOutro = it
                     }
                 )
+            }
+            item {
+                SettingSwitchListItem(
+                    title = "空降助手（自动跳过广告/片头等）",
+                    supportText = "接入社区空降标注库，播放普通视频时自动跳过恰饭广告、片头片尾等片段",
+                    checked = enableSponsorBlock,
+                    onCheckedChange = {
+                        enableSponsorBlock = it
+                        Prefs.enableSponsorBlock = it
+                    }
+                )
+            }
+            if (enableSponsorBlock) {
+                item {
+                    SettingSwitchListItem(
+                        title = "空降助手 · 跳过恰饭广告",
+                        supportText = "自动跳过 UP 主商业推广与赞助商广告片段",
+                        checked = sbSkipSponsor,
+                        onCheckedChange = {
+                            sbSkipSponsor = it
+                            Prefs.sponsorBlockSkipSponsor = it
+                        }
+                    )
+                }
+                item {
+                    SettingSwitchListItem(
+                        title = "空降助手 · 跳过自我推广",
+                        supportText = "自动跳过无偿自推、周边/课程/社媒导流片段",
+                        checked = sbSkipSelfPromo,
+                        onCheckedChange = {
+                            sbSkipSelfPromo = it
+                            Prefs.sponsorBlockSkipSelfPromo = it
+                        }
+                    )
+                }
+                item {
+                    SettingSwitchListItem(
+                        title = "空降助手 · 跳过片头 / 过场",
+                        supportText = "自动跳过视频开场动画或固定过场",
+                        checked = sbSkipIntro,
+                        onCheckedChange = {
+                            sbSkipIntro = it
+                            Prefs.sponsorBlockSkipIntro = it
+                        }
+                    )
+                }
+                item {
+                    SettingSwitchListItem(
+                        title = "空降助手 · 跳过片尾 / 鸣谢",
+                        supportText = "自动跳过结尾致谢、片尾画面与推荐卡片",
+                        checked = sbSkipOutro,
+                        onCheckedChange = {
+                            sbSkipOutro = it
+                            Prefs.sponsorBlockSkipOutro = it
+                        }
+                    )
+                }
+                item {
+                    SettingSwitchListItem(
+                        title = "空降助手 · 跳过一键三连提醒",
+                        supportText = "自动跳过点赞、投币、关注等互动提醒片段",
+                        checked = sbSkipInteraction,
+                        onCheckedChange = {
+                            sbSkipInteraction = it
+                            Prefs.sponsorBlockSkipInteraction = it
+                        }
+                    )
+                }
+                item {
+                    SettingSwitchListItem(
+                        title = "空降助手 · 跳过预告 / 闲聊 / 非音乐",
+                        supportText = "自动跳过预告回顾、水时长闲聊及 MV 非音乐片段",
+                        checked = sbSkipOther,
+                        onCheckedChange = {
+                            sbSkipOther = it
+                            Prefs.sponsorBlockSkipOther = it
+                        }
+                    )
+                }
+                item {
+                    SettingSwitchListItem(
+                        title = "空降助手 · 进度条显示分段标记",
+                        supportText = "在播放器进度条上用彩色区段标出广告、片头等片段",
+                        checked = sbShowMarkers,
+                        onCheckedChange = {
+                            sbShowMarkers = it
+                            Prefs.sponsorBlockShowMarkers = it
+                        }
+                    )
+                }
             }
             item {
                 SettingListItemWithDialog(

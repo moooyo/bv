@@ -28,6 +28,7 @@ import dev.aaa1115910.bv.player.entity.LiveCodec
 import dev.aaa1115910.bv.player.entity.PlayMode
 import dev.aaa1115910.bv.player.entity.PortraitVideoFixMode
 import dev.aaa1115910.bv.player.entity.Resolution
+import dev.aaa1115910.bv.player.entity.SponsorBlockCategory
 import dev.aaa1115910.bv.player.entity.VideoCodec
 import dev.aaa1115910.bv.player.entity.DefaultSubtitle
 import dev.aaa1115910.bv.player.entity.PlayerLoadNextAction
@@ -623,6 +624,51 @@ object Prefs {
         get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefSkipPgcIntroOutroRequest).first() }
         set(value) = runBlocking { dsm.editPreference(PrefKeys.prefSkipPgcIntroOutroKey, value) }
 
+    var enableSponsorBlock: Boolean
+        get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefEnableSponsorBlockRequest).first() }
+        set(value) = runBlocking { dsm.editPreference(PrefKeys.prefEnableSponsorBlockKey, value) }
+
+    var sponsorBlockSkipSponsor: Boolean
+        get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefSponsorBlockSkipSponsorRequest).first() }
+        set(value) = runBlocking { dsm.editPreference(PrefKeys.prefSponsorBlockSkipSponsorKey, value) }
+
+    var sponsorBlockSkipSelfPromo: Boolean
+        get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefSponsorBlockSkipSelfPromoRequest).first() }
+        set(value) = runBlocking { dsm.editPreference(PrefKeys.prefSponsorBlockSkipSelfPromoKey, value) }
+
+    var sponsorBlockSkipIntro: Boolean
+        get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefSponsorBlockSkipIntroRequest).first() }
+        set(value) = runBlocking { dsm.editPreference(PrefKeys.prefSponsorBlockSkipIntroKey, value) }
+
+    var sponsorBlockSkipOutro: Boolean
+        get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefSponsorBlockSkipOutroRequest).first() }
+        set(value) = runBlocking { dsm.editPreference(PrefKeys.prefSponsorBlockSkipOutroKey, value) }
+
+    var sponsorBlockSkipInteraction: Boolean
+        get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefSponsorBlockSkipInteractionRequest).first() }
+        set(value) = runBlocking { dsm.editPreference(PrefKeys.prefSponsorBlockSkipInteractionKey, value) }
+
+    var sponsorBlockSkipOther: Boolean
+        get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefSponsorBlockSkipOtherRequest).first() }
+        set(value) = runBlocking { dsm.editPreference(PrefKeys.prefSponsorBlockSkipOtherKey, value) }
+
+    var sponsorBlockShowMarkers: Boolean
+        get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefSponsorBlockShowMarkersRequest).first() }
+        set(value) = runBlocking { dsm.editPreference(PrefKeys.prefSponsorBlockShowMarkersKey, value) }
+
+    fun sponsorBlockAutoSkipCategories(): Set<SponsorBlockCategory> = buildSet {
+        if (sponsorBlockSkipSponsor) add(SponsorBlockCategory.Sponsor)
+        if (sponsorBlockSkipSelfPromo) add(SponsorBlockCategory.SelfPromo)
+        if (sponsorBlockSkipIntro) add(SponsorBlockCategory.Intro)
+        if (sponsorBlockSkipOutro) add(SponsorBlockCategory.Outro)
+        if (sponsorBlockSkipInteraction) add(SponsorBlockCategory.Interaction)
+        if (sponsorBlockSkipOther) {
+            add(SponsorBlockCategory.Preview)
+            add(SponsorBlockCategory.Filler)
+            add(SponsorBlockCategory.MusicOfftopic)
+        }
+    }
+
     var playerControllerButtonsOrder: String
         get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefPlayerControllerButtonsOrderRequest).first() }
         set(value) = runBlocking { dsm.editPreference(PrefKeys.prefPlayerControllerButtonsOrderKey, value) }
@@ -751,6 +797,14 @@ object PrefKeys {
     val prefPlayerSwitchCdnOnBufferingKey = booleanPreferencesKey("player_switch_cdn_on_buffering")
     val prefPlayerAudioBalanceLevelKey = intPreferencesKey("player_audio_balance_level_v2")
     val prefSkipPgcIntroOutroKey = booleanPreferencesKey("skip_pgc_intro_outro")
+    val prefEnableSponsorBlockKey = booleanPreferencesKey("enable_sponsor_block")
+    val prefSponsorBlockSkipSponsorKey = booleanPreferencesKey("sb_skip_sponsor")
+    val prefSponsorBlockSkipSelfPromoKey = booleanPreferencesKey("sb_skip_selfpromo")
+    val prefSponsorBlockSkipIntroKey = booleanPreferencesKey("sb_skip_intro")
+    val prefSponsorBlockSkipOutroKey = booleanPreferencesKey("sb_skip_outro")
+    val prefSponsorBlockSkipInteractionKey = booleanPreferencesKey("sb_skip_interaction")
+    val prefSponsorBlockSkipOtherKey = booleanPreferencesKey("sb_skip_other")
+    val prefSponsorBlockShowMarkersKey = booleanPreferencesKey("sb_show_markers")
     val prefPlayerControllerButtonsOrderKey = stringPreferencesKey("player_controller_buttons_order")
     val prefUgcVideoInfoHistoryCountKey = intPreferencesKey("ugc_video_info_history_count")
     val prefVideoInfoHistoryIncludeFromPlayerKey = booleanPreferencesKey("video_info_history_include_from_player")
@@ -863,6 +917,14 @@ object PrefKeys {
     val prefPlayerAudioBalanceLevelRequest =
         PreferenceRequest(prefPlayerAudioBalanceLevelKey, AudioBalanceLevel.Off.ordinal)
     val prefSkipPgcIntroOutroRequest = PreferenceRequest(prefSkipPgcIntroOutroKey, false)
+    val prefEnableSponsorBlockRequest = PreferenceRequest(prefEnableSponsorBlockKey, true)
+    val prefSponsorBlockSkipSponsorRequest = PreferenceRequest(prefSponsorBlockSkipSponsorKey, true)
+    val prefSponsorBlockSkipSelfPromoRequest = PreferenceRequest(prefSponsorBlockSkipSelfPromoKey, true)
+    val prefSponsorBlockSkipIntroRequest = PreferenceRequest(prefSponsorBlockSkipIntroKey, true)
+    val prefSponsorBlockSkipOutroRequest = PreferenceRequest(prefSponsorBlockSkipOutroKey, true)
+    val prefSponsorBlockSkipInteractionRequest = PreferenceRequest(prefSponsorBlockSkipInteractionKey, true)
+    val prefSponsorBlockSkipOtherRequest = PreferenceRequest(prefSponsorBlockSkipOtherKey, false)
+    val prefSponsorBlockShowMarkersRequest = PreferenceRequest(prefSponsorBlockShowMarkersKey, true)
     val prefPlayerControllerButtonsOrderRequest = PreferenceRequest(prefPlayerControllerButtonsOrderKey, "")
     val prefUgcVideoInfoHistoryCountRequest = PreferenceRequest(prefUgcVideoInfoHistoryCountKey, 2)
     val prefVideoInfoHistoryIncludeFromPlayerRequest = PreferenceRequest(prefVideoInfoHistoryIncludeFromPlayerKey, true)

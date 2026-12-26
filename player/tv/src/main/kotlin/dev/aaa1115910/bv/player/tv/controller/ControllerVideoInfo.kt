@@ -679,6 +679,16 @@ fun ControllerVideoInfoBottom(
             )
 
             // 进度条
+            val configDataForSeekBar = LocalVideoPlayerConfigData.current
+            val seekBarSponsorSegments = if (
+                configDataForSeekBar.enableSponsorBlock &&
+                configDataForSeekBar.showSponsorBlockMarkers &&
+                !isLive
+            ) {
+                configDataForSeekBar.sponsorBlockSegments
+            } else {
+                emptyList()
+            }
             VideoSeekBar(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -710,7 +720,8 @@ fun ControllerVideoInfoBottom(
                 moveState = SeekMoveState.Idle,
                 idleIcon = idleIcon,
                 movingIcon = movingIcon,
-                isFocused = seekbarHasFocus
+                isFocused = seekbarHasFocus,
+                sponsorSegments = seekBarSponsorSegments,
             )
         }
         Row(

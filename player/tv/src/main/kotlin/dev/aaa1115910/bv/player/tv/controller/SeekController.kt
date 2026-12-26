@@ -21,9 +21,11 @@ import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import dev.aaa1115910.biliapi.entity.video.VideoShot
+import dev.aaa1115910.bv.player.entity.LocalVideoPlayerConfigData
 import dev.aaa1115910.bv.player.entity.LocalVideoPlayerSeekState
 import dev.aaa1115910.bv.player.entity.LocalVideoPlayerSeekThumbData
 import dev.aaa1115910.bv.player.entity.LocalVideoPlayerVideoShotData
+import dev.aaa1115910.bv.player.entity.SponsorBlockSegment
 import dev.aaa1115910.bv.player.seekbar.SeekMoveState
 import dev.aaa1115910.bv.player.tv.VideoSeekBar
 
@@ -34,9 +36,19 @@ fun SeekController(
     goTime: Long,
     moveState: SeekMoveState,
 ) {
+    val videoPlayerConfigData = LocalVideoPlayerConfigData.current
     val videoPlayerVideoShotData = LocalVideoPlayerVideoShotData.current
     val videoPlayerSeekState = LocalVideoPlayerSeekState.current
     val videoPlayerSeekThumbData = LocalVideoPlayerSeekThumbData.current
+    val visibleSponsorSegments = if (
+        videoPlayerConfigData.enableSponsorBlock &&
+        videoPlayerConfigData.showSponsorBlockMarkers &&
+        !videoPlayerConfigData.isLive
+    ) {
+        videoPlayerConfigData.sponsorBlockSegments
+    } else {
+        emptyList()
+    }
 
     Box(
         modifier = modifier.fillMaxSize()
@@ -54,7 +66,8 @@ fun SeekController(
                 moveState = moveState,
                 idleIcon = videoPlayerSeekThumbData.idleIcon,
                 movingIcon = videoPlayerSeekThumbData.movingIcon,
-                videoShot = videoPlayerVideoShotData.videoShot
+                videoShot = videoPlayerVideoShotData.videoShot,
+                sponsorSegments = visibleSponsorSegments,
             )
         }
     }
@@ -68,7 +81,8 @@ private fun SeekController(
     moveState: SeekMoveState,
     idleIcon: String,
     movingIcon: String,
-    videoShot: VideoShot? = null
+    videoShot: VideoShot? = null,
+    sponsorSegments: List<SponsorBlockSegment> = emptyList(),
 ) {
     Column(
         modifier = modifier,
@@ -108,7 +122,8 @@ private fun SeekController(
                 idleIcon = idleIcon,
                 movingIcon = movingIcon,
                 showPosition = true,
-                strokeWidth = 6.dp
+                strokeWidth = 6.dp,
+                sponsorSegments = sponsorSegments,
             )
         }
     }
