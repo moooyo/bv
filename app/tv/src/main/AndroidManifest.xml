@@ -160,6 +160,46 @@
             android:label="@string/title_activity_video_info"
             android:theme="@style/Theme.BV.TV" />
         <activity
+            android:name="dev.aaa1115910.bv.tv.activities.DeepLinkActivity"
+            android:enableOnBackInvokedCallback="false"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.BV.TV">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="www.bilibili.com" />
+                <data android:host="bilibili.com" />
+                <data android:host="m.bilibili.com" />
+                <data android:pathPrefix="/video/" />
+                <data android:pathPrefix="/s/video/" />
+                <data android:pathPrefix="/bangumi/play/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="b23.tv" />
+                <data android:host="bili2233.cn" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="bilibili" android:host="video" />
+                <data android:scheme="bilibili" android:host="bangumi" />
+                <data android:scheme="bilibili" android:host="pgc" />
+            </intent-filter>
+        </activity>
+        <activity
             android:name="dev.aaa1115910.bv.tv.activities.MainActivity"
             android:banner="@drawable/ic_banner"
             android:enableOnBackInvokedCallback="false"
