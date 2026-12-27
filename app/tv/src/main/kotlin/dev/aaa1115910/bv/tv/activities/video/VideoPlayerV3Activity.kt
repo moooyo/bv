@@ -85,7 +85,8 @@ class VideoPlayerV3Activity : ComponentActivity() {
             upName: String = "",
             upId: Long = 0L,
             upFace: String = "",
-            pubTime: String = ""
+            pubTime: String = "",
+            initialSeekPositionMs: Long? = null,
         ) {
             // 获取当前内存信息并打印到控制台
             val runtime = Runtime.getRuntime()
@@ -120,6 +121,7 @@ class VideoPlayerV3Activity : ComponentActivity() {
                     putExtra("upId", upId)
                     putExtra("upFace", upFace)
                     putExtra("pubTime", pubTime)
+                    initialSeekPositionMs?.let { putExtra("initialSeekPositionMs", it) }
                 }
             )
         }
@@ -312,7 +314,10 @@ class VideoPlayerV3Activity : ComponentActivity() {
             val upId = intent.getLongExtra("upId", 0)
             val upFace = intent.getStringExtra("upFace") ?: ""
             val pubTime = intent.getStringExtra("pubTime") ?: ""
-            dev.aaa1115910.bv.tv.activities.video.VideoPlayerV3Activity.Companion.logger.fInfo { "Launch parameter: [aid=$aid, cid=$cid]" }
+            val initialSeekPositionMs = intent.getLongExtra("initialSeekPositionMs", -1L).takeIf { it >= 0L }
+            dev.aaa1115910.bv.tv.activities.video.VideoPlayerV3Activity.Companion.logger.fInfo {
+                "Launch parameter: [aid=$aid, cid=$cid, initialSeekPositionMs=$initialSeekPositionMs]"
+            }
             playerViewModel.apply {
                 // 风控验证由屏幕组合的弹窗负责，ViewModel 只发布待验证凭证
                 // lastPlayed 需要在 loadPlayUrl 之前设置，以便 prepare() 时能正确设置初始跳转位置
@@ -321,7 +326,8 @@ class VideoPlayerV3Activity : ComponentActivity() {
                 loadPlayUrl(
                     avid = aid,
                     cid = cid,
-                    epid = epid.takeIf { it != 0 }
+                    epid = epid.takeIf { it != 0 },
+                    initialSeekPositionMs = initialSeekPositionMs,
                 )
                 this.title = title
                 this.partTitle = partTitle

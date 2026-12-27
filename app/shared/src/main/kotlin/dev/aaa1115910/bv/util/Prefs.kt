@@ -656,6 +656,10 @@ object Prefs {
         get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefSponsorBlockShowMarkersRequest).first() }
         set(value) = runBlocking { dsm.editPreference(PrefKeys.prefSponsorBlockShowMarkersKey, value) }
 
+    var sponsorBlockShowPoiPrompt: Boolean
+        get() = runBlocking { dsm.getPreferenceFlow(PrefKeys.prefSponsorBlockShowPoiPromptRequest).first() }
+        set(value) = runBlocking { dsm.editPreference(PrefKeys.prefSponsorBlockShowPoiPromptKey, value) }
+
     fun sponsorBlockAutoSkipCategories(): Set<SponsorBlockCategory> = buildSet {
         if (sponsorBlockSkipSponsor) add(SponsorBlockCategory.Sponsor)
         if (sponsorBlockSkipSelfPromo) add(SponsorBlockCategory.SelfPromo)
@@ -805,6 +809,7 @@ object PrefKeys {
     val prefSponsorBlockSkipInteractionKey = booleanPreferencesKey("sb_skip_interaction")
     val prefSponsorBlockSkipOtherKey = booleanPreferencesKey("sb_skip_other")
     val prefSponsorBlockShowMarkersKey = booleanPreferencesKey("sb_show_markers")
+    val prefSponsorBlockShowPoiPromptKey = booleanPreferencesKey("sb_show_poi_prompt")
     val prefPlayerControllerButtonsOrderKey = stringPreferencesKey("player_controller_buttons_order")
     val prefUgcVideoInfoHistoryCountKey = intPreferencesKey("ugc_video_info_history_count")
     val prefVideoInfoHistoryIncludeFromPlayerKey = booleanPreferencesKey("video_info_history_include_from_player")
@@ -925,6 +930,7 @@ object PrefKeys {
     val prefSponsorBlockSkipInteractionRequest = PreferenceRequest(prefSponsorBlockSkipInteractionKey, true)
     val prefSponsorBlockSkipOtherRequest = PreferenceRequest(prefSponsorBlockSkipOtherKey, false)
     val prefSponsorBlockShowMarkersRequest = PreferenceRequest(prefSponsorBlockShowMarkersKey, true)
+    val prefSponsorBlockShowPoiPromptRequest = PreferenceRequest(prefSponsorBlockShowPoiPromptKey, true)
     val prefPlayerControllerButtonsOrderRequest = PreferenceRequest(prefPlayerControllerButtonsOrderKey, "")
     val prefUgcVideoInfoHistoryCountRequest = PreferenceRequest(prefUgcVideoInfoHistoryCountKey, 2)
     val prefVideoInfoHistoryIncludeFromPlayerRequest = PreferenceRequest(prefVideoInfoHistoryIncludeFromPlayerKey, true)

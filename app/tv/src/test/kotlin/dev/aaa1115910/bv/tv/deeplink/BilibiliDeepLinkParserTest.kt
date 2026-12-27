@@ -12,8 +12,24 @@ class BilibiliDeepLinkParserTest {
         val sampleBv = AvBvConverter.av2bv(sampleAid)
 
         assertEquals(
-            BilibiliDeepLinkTarget.Video(sampleAid),
+            BilibiliDeepLinkTarget.Video(sampleAid, partIndex = 2),
             BilibiliDeepLinkParser.parse("https://www.bilibili.com/video/$sampleBv/?p=2&vd_source=abc")
+        )
+        assertEquals(
+            BilibiliDeepLinkTarget.Video(sampleAid, partIndex = 3, startTimeSec = 95),
+            BilibiliDeepLinkParser.parse("https://www.bilibili.com/video/$sampleBv/?p=3&t=95.5")
+        )
+        assertEquals(
+            BilibiliDeepLinkTarget.Video(sampleAid, startTimeSec = 3723),
+            BilibiliDeepLinkParser.parse("https://www.bilibili.com/video/$sampleBv?t=1h2m3s")
+        )
+        assertEquals(
+            BilibiliDeepLinkTarget.Video(sampleAid, startTimeSec = 123),
+            BilibiliDeepLinkParser.parse("https://m.bilibili.com/video/$sampleBv?start_progress=123456")
+        )
+        assertEquals(
+            BilibiliDeepLinkTarget.Video(sampleAid, startTimeSec = 42),
+            BilibiliDeepLinkParser.parse("https://www.bilibili.com/video/$sampleBv#t=42")
         )
         assertEquals(
             BilibiliDeepLinkTarget.Video(sampleAid),

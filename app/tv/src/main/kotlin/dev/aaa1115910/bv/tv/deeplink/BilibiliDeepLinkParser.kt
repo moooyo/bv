@@ -6,7 +6,11 @@ import java.net.URI
 import java.net.URL
 
 sealed interface BilibiliDeepLinkTarget {
-    data class Video(val aid: Long) : BilibiliDeepLinkTarget
+    data class Video(
+        val aid: Long,
+        val partIndex: Int? = null,
+        val startTimeSec: Int? = null,
+    ) : BilibiliDeepLinkTarget
     data class Season(val epId: Int? = null, val seasonId: Int? = null) : BilibiliDeepLinkTarget
     data class ShortLink(val url: String) : BilibiliDeepLinkTarget
     data class LiveRoom(val url: String) : BilibiliDeepLinkTarget
@@ -18,6 +22,7 @@ object BilibiliDeepLinkParser {
     private val EPID_REGEX = Regex("^[eE][pP](\\d+)$")
     private val SSID_REGEX = Regex("^[sS][sS](\\d+)$")
     private val DIGITS_REGEX = Regex("^\\d+$")
+    private val HMS_TIME_REGEX = Regex("^(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+(?:\\.\\d+)?)s?)?$", RegexOption.IGNORE_CASE)
 
     private val BILIBILI_WEB_HOSTS = setOf("bilibili.com", "www.bilibili.com", "m.bilibili.com")
     private val SHORT_LINK_HOSTS = setOf("b23.tv", "bili2233.cn")
@@ -30,10 +35,11 @@ object BilibiliDeepLinkParser {
         val scheme = uri.scheme?.lowercase() ?: return null
         val host = uri.host?.lowercase() ?: return null
         val segments = uri.rawPath.orEmpty().split('/').filter { it.isNotBlank() }
+        val queryParams = parseQueryParams(uri.rawQuery, uri.rawFragment)
 
         return when (scheme) {
-            "http", "https" -> parseWebUri(trimmed, host, segments)
-            "bilibili" -> parseCustomSchemeUri(host, segments)
+            "http", "https" -> parseWebUri(trimmed, host, segments, queryParams)
+            "bilibili" -> parseCustomSchemeUri(host, segments, queryParams)
             else -> null
         }
     }
@@ -41,7 +47,8 @@ object BilibiliDeepLinkParser {
     private fun parseWebUri(
         rawUrl: String,
         host: String,
-        segments: List<String>
+        segments: List<String>,
+        queryParams: Map<String, String>,
     ): BilibiliDeepLinkTarget? {
         if (host == "live.bilibili.com") {
             return BilibiliDeepLinkTarget.LiveRoom(rawUrl)
@@ -49,14 +56,14 @@ object BilibiliDeepLinkParser {
 
         if (host in SHORT_LINK_HOSTS) {
             val first = segments.firstOrNull() ?: return null
-            parseToken(first)?.let { return it }
+            parseToken(first, queryParams)?.let { return it }
             return BilibiliDeepLinkTarget.ShortLink(rawUrl)
         }
 
         if (host in BILIBILI_WEB_HOSTS) {
             val videoIdx = segments.indexOf("video")
             if (videoIdx >= 0 && videoIdx + 1 < segments.size) {
-                return parseVideoId(segments[videoIdx + 1])
+                return parseVideoId(segments[videoIdx + 1], queryParams)
             }
             val playIdx = segments.indexOf("play")
             if (playIdx >= 1 && segments[playIdx - 1] == "bangumi" && playIdx + 1 < segments.size) {
@@ -69,12 +76,13 @@ object BilibiliDeepLinkParser {
 
     private fun parseCustomSchemeUri(
         host: String,
-        segments: List<String>
+        segments: List<String>,
+        queryParams: Map<String, String>,
     ): BilibiliDeepLinkTarget? {
         return when (host) {
             "video" -> segments.firstOrNull()?.let { token ->
-                parseVideoId(token) ?: token.takeIf { DIGITS_REGEX.matches(it) }?.toLongOrNull()
-                    ?.takeIf { it > 0 }?.let { BilibiliDeepLinkTarget.Video(it) }
+                parseVideoId(token, queryParams) ?: token.takeIf { DIGITS_REGEX.matches(it) }?.toLongOrNull()
+                    ?.takeIf { it > 0 }?.let { buildVideoTarget(it, queryParams) }
             }
             "bangumi", "pgc" -> {
                 val first = segments.firstOrNull() ?: return null
@@ -98,21 +106,69 @@ object BilibiliDeepLinkParser {
         }
     }
 
-    private fun parseToken(token: String): BilibiliDeepLinkTarget? {
-        return parseVideoId(token) ?: parseSeasonId(token)
+    private fun parseToken(token: String, queryParams: Map<String, String>): BilibiliDeepLinkTarget? {
+        return parseVideoId(token, queryParams) ?: parseSeasonId(token)
     }
 
-    private fun parseVideoId(token: String): BilibiliDeepLinkTarget.Video? {
+    private fun parseVideoId(token: String, queryParams: Map<String, String>): BilibiliDeepLinkTarget.Video? {
         if (BVID_REGEX.matches(token)) {
             val aid = runCatching { AvBvConverter.bv2av(token) }.getOrNull() ?: return null
-            if (aid > 0L) return BilibiliDeepLinkTarget.Video(aid)
+            if (aid > 0L) return buildVideoTarget(aid, queryParams)
         }
         val avMatch = AVID_REGEX.matchEntire(token)
         if (avMatch != null) {
             val aid = avMatch.groupValues[1].toLongOrNull() ?: return null
-            if (aid > 0L) return BilibiliDeepLinkTarget.Video(aid)
+            if (aid > 0L) return buildVideoTarget(aid, queryParams)
         }
         return null
+    }
+
+    private fun buildVideoTarget(aid: Long, queryParams: Map<String, String>): BilibiliDeepLinkTarget.Video {
+        val partIndex = queryParams["p"]?.toIntOrNull()?.takeIf { it >= 1 }
+        val startTimeSec = queryParams["t"]?.let(::parseTimeSeconds)
+            ?: queryParams["start_progress"]?.toLongOrNull()?.takeIf { it >= 0L }?.let { (it / 1000L).toInt() }
+        return BilibiliDeepLinkTarget.Video(
+            aid = aid,
+            partIndex = partIndex,
+            startTimeSec = startTimeSec,
+        )
+    }
+
+    private fun parseQueryParams(rawQuery: String?, rawFragment: String?): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        fun ingest(segment: String?) {
+            if (segment.isNullOrBlank()) return
+            for (pair in segment.split('&')) {
+                val eq = pair.indexOf('=')
+                if (eq <= 0) continue
+                val key = pair.substring(0, eq).trim().lowercase()
+                val value = pair.substring(eq + 1).trim()
+                if (key.isNotEmpty() && value.isNotEmpty() && key !in result) {
+                    result[key] = value
+                }
+            }
+        }
+        ingest(rawQuery)
+        ingest(rawFragment)
+        return result
+    }
+
+    internal fun parseTimeSeconds(raw: String): Int? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        trimmed.toDoubleOrNull()?.let { sec ->
+            if (sec.isFinite() && sec >= 0.0) return sec.toInt()
+            return null
+        }
+        val match = HMS_TIME_REGEX.matchEntire(trimmed) ?: return null
+        val h = match.groupValues[1].takeIf { it.isNotEmpty() }?.toLongOrNull() ?: 0L
+        val m = match.groupValues[2].takeIf { it.isNotEmpty() }?.toLongOrNull() ?: 0L
+        val s = match.groupValues[3].takeIf { it.isNotEmpty() }?.toDoubleOrNull() ?: 0.0
+        if (match.groupValues[1].isEmpty() && match.groupValues[2].isEmpty() && match.groupValues[3].isEmpty()) {
+            return null
+        }
+        val total = h * 3600L + m * 60L + s.toLong()
+        return total.takeIf { it >= 0L && it <= Int.MAX_VALUE }?.toInt()
     }
 
     private fun parseSeasonId(token: String): BilibiliDeepLinkTarget.Season? {

@@ -93,6 +93,11 @@ fun VideoPlayerController(
     onGoTime: (time: Long) -> Unit,
     onSeekToVideoEnd: () -> Unit,
     onBackToHistory: () -> Unit,
+    canUndoSponsorSkip: Boolean = false,
+    onUndoSponsorSkip: () -> Unit = {},
+    showPoiHighlightTip: Boolean = false,
+    onJumpToPoiHighlight: () -> Unit = {},
+    onDismissPoiHighlightTip: () -> Unit = {},
     onPlayNewVideo: (VideoListItem) -> Unit,
 
     onOpenUpSpace: () -> Unit,
@@ -306,6 +311,12 @@ fun VideoPlayerController(
                             return@onPreviewKeyEvent true
                         }
 
+                        if (!showClickableControllers && !showSeekController && showPoiHighlightTip) {
+                            if (it.type == KeyEventType.KeyDown) return@onPreviewKeyEvent true
+                            onJumpToPoiHighlight()
+                            return@onPreviewKeyEvent true
+                        }
+
                         if (showSeekController) {
                             if (it.type == KeyEventType.KeyDown) return@onPreviewKeyEvent true
                             if (isSeekToVideoEnd()) {
@@ -464,6 +475,11 @@ fun VideoPlayerController(
                             return@onPreviewKeyEvent true
                         }
 
+                        if (showPoiHighlightTip) {
+                            onDismissPoiHighlightTip()
+                            return@onPreviewKeyEvent true
+                        }
+
                         if (!videoPlayer.isPlaying || !doubleBackToExit) {
                             logger.fInfo { "Exiting video player" }
                             onExit()
@@ -517,6 +533,11 @@ fun VideoPlayerController(
                     }
 
                     Key.DirectionLeft -> {
+                        if (!showClickableControllers && !showSeekController && canUndoSponsorSkip) {
+                            if (it.type == KeyEventType.KeyUp) return@onPreviewKeyEvent true
+                            onUndoSponsorSkip()
+                            return@onPreviewKeyEvent true
+                        }
                         if (it.type == KeyEventType.KeyUp) return@onPreviewKeyEvent true
                         logger.info { "[${it.key} press]" }
                         openSeekController()

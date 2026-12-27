@@ -113,12 +113,14 @@ import dev.aaa1115910.bv.player.entity.DefaultStartPosition
 import dev.aaa1115910.bv.player.entity.NextVideoStrategy
 import dev.aaa1115910.bv.tv.component.videocard.TabbedVideosPanel
 import dev.aaa1115910.bv.tv.component.live.LiveRoomListPanel
+import dev.aaa1115910.bv.repository.VideoInfoRepository
 import dev.aaa1115910.bv.tv.util.BvMediaSessionManager
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 
 private data class VideoPlayerScreenPrefsSnapshot(
     val uid: Long,
@@ -133,6 +135,7 @@ private data class VideoPlayerScreenPrefsSnapshot(
     val enableSponsorBlock: Boolean,
     val sponsorBlockAutoSkipCategories: Set<dev.aaa1115910.bv.player.entity.SponsorBlockCategory>,
     val showSponsorBlockMarkers: Boolean,
+    val sponsorBlockShowPoiPrompt: Boolean,
     val controllerButtonsOrder: String,
     val seekForwardStep: Int,
     val seekBackwardStep: Int,
@@ -153,6 +156,7 @@ private val longPressKeys = listOf(Key.DirectionDown, Key.Enter, Key.DirectionCe
 fun VideoPlayerV3Screen(
     modifier: Modifier = Modifier,
     playerViewModel: VideoPlayerV3ViewModel = koinViewModel(),
+    videoInfoRepository: VideoInfoRepository = koinInject(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -171,6 +175,7 @@ fun VideoPlayerV3Screen(
             enableSponsorBlock = Prefs.enableSponsorBlock,
             sponsorBlockAutoSkipCategories = Prefs.sponsorBlockAutoSkipCategories(),
             showSponsorBlockMarkers = Prefs.sponsorBlockShowMarkers,
+            sponsorBlockShowPoiPrompt = Prefs.sponsorBlockShowPoiPrompt,
             controllerButtonsOrder = Prefs.playerControllerButtonsOrder,
             seekForwardStep = Prefs.playerSeekForwardStep,
             seekBackwardStep = Prefs.playerSeekBackwardStep,
@@ -419,6 +424,7 @@ fun VideoPlayerV3Screen(
     }
 
     lateinit var mediaSessionManager: BvMediaSessionManager
+    val mediaQueueTargets = remember { mutableMapOf<Long, Any>() }
 
     fun pushMediaSessionState(
         isPlaying: Boolean,
@@ -502,6 +508,26 @@ fun VideoPlayerV3Screen(
             onSkipToPrevious = {
                 findAdjacentEpisode(-1)?.let { switchToEpisode(it) }
             },
+            onSkipToQueueItem = { queueId ->
+                when (val target = mediaQueueTargets[queueId]) {
+                    is VideoListItemData -> switchToEpisode(target)
+                    is VideoCardData -> {
+                        PlayedAidsCache.markPlayed(target.avid)
+                        VideoInfoActivity.actionStart(
+                            context = context,
+                            aid = target.avid,
+                            fromPlayer = true,
+                        )
+                    }
+                }
+            },
+            onCustomAction = { action ->
+                if (action == BvMediaSessionManager.ACTION_TOGGLE_DANMAKU) {
+                    val next = !playerViewModel.showDanmaku
+                    Prefs.showDanmaku = next
+                    playerViewModel.showDanmaku = next
+                }
+            },
         )
     }
 
@@ -515,8 +541,12 @@ fun VideoPlayerV3Screen(
         playerViewModel.title,
         playerViewModel.partTitle,
         playerViewModel.upName,
+        playerViewModel.upFace,
+        playerViewModel.currentCid,
+        playerViewModel.currentAid,
         playerViewModel.isLive,
         mediaSessionDurationMs,
+        playerViewModel.availableVideoList.size,
     ) {
         val subtitle = buildString {
             if (playerViewModel.upName.isNotBlank()) append(playerViewModel.upName)
@@ -525,11 +555,118 @@ fun VideoPlayerV3Screen(
                 append(playerViewModel.partTitle)
             }
         }
+        val currentItemCover = (playerViewModel.availableVideoList.firstOrNull {
+            it is VideoListItemData && it.cid == playerViewModel.currentCid
+        } as? VideoListItemData)?.cover.orEmpty()
+        val primaryArtwork = currentItemCover.ifBlank { videoInfoRepository.currentCoverUrl }
         mediaSessionManager.updateMetadata(
             title = playerViewModel.title,
             subtitle = subtitle,
             durationMs = mediaSessionDurationMs,
             isLive = playerViewModel.isLive,
+            artworkUrl = primaryArtwork,
+            fallbackArtworkUrl = playerViewModel.upFace,
+        )
+    }
+
+    LaunchedEffect(
+        playerViewModel.currentCid,
+        playerViewModel.currentAid,
+        playerViewModel.title,
+        playerViewModel.upName,
+        playerViewModel.fromSeason,
+        playerViewModel.isLive,
+        playerViewModel.availableVideoList.size,
+        playerViewModel.relatedVideos.size,
+    ) {
+        mediaQueueTargets.clear()
+        if (playerViewModel.isLive) {
+            mediaSessionManager.updateQueue(emptyList())
+            return@LaunchedEffect
+        }
+
+        val list = playerViewModel.availableVideoList
+        val currentIndex = list.indexOfFirst {
+            it is VideoListItemData && it.cid == playerViewModel.currentCid
+        }
+        val upcomingEpisodes = if (currentIndex >= 0) {
+            list.drop(currentIndex + 1)
+                .filterIsInstance<VideoListItemData>()
+                .take(12)
+        } else {
+            emptyList()
+        }
+
+        if (upcomingEpisodes.isNotEmpty()) {
+            val specs = ArrayList<BvMediaSessionManager.QueueItemSpec>(upcomingEpisodes.size + 1)
+            specs.add(
+                BvMediaSessionManager.QueueItemSpec(
+                    queueId = 0L,
+                    title = playerViewModel.title.ifBlank { "当前视频" },
+                    subtitle = playerViewModel.upName.takeIf { it.isNotBlank() },
+                )
+            )
+            upcomingEpisodes.forEachIndexed { idx, ep ->
+                val queueId = (idx + 1).toLong()
+                mediaQueueTargets[queueId] = ep
+                val hasDistinctPart = ep.partTitle.isNotBlank() && ep.partTitle != ep.title
+                specs.add(
+                    BvMediaSessionManager.QueueItemSpec(
+                        queueId = queueId,
+                        title = if (hasDistinctPart) ep.partTitle else ep.title,
+                        subtitle = if (hasDistinctPart) ep.title else playerViewModel.upName.takeIf { it.isNotBlank() },
+                    )
+                )
+            }
+            mediaSessionManager.updateQueue(
+                items = specs,
+                activeQueueId = 0L,
+                queueTitle = if (playerViewModel.fromSeason) "剧集" else "选集",
+            )
+        } else {
+            val related = playerViewModel.relatedVideos
+                .filter { it.avid > 0L && it.avid != playerViewModel.currentAid && it.title.isNotBlank() }
+                .take(12)
+            if (related.isNotEmpty()) {
+                val specs = ArrayList<BvMediaSessionManager.QueueItemSpec>(related.size + 1)
+                specs.add(
+                    BvMediaSessionManager.QueueItemSpec(
+                        queueId = 0L,
+                        title = playerViewModel.title.ifBlank { "当前视频" },
+                        subtitle = playerViewModel.upName.takeIf { it.isNotBlank() },
+                    )
+                )
+                related.forEachIndexed { idx, card ->
+                    val queueId = (idx + 1).toLong()
+                    mediaQueueTargets[queueId] = card
+                    specs.add(
+                        BvMediaSessionManager.QueueItemSpec(
+                            queueId = queueId,
+                            title = card.title,
+                            subtitle = card.upName.takeIf { it.isNotBlank() },
+                        )
+                    )
+                }
+                mediaSessionManager.updateQueue(
+                    items = specs,
+                    activeQueueId = 0L,
+                    queueTitle = "相关推荐",
+                )
+            } else {
+                mediaSessionManager.updateQueue(emptyList())
+            }
+        }
+    }
+
+    LaunchedEffect(playerViewModel.showDanmaku) {
+        mediaSessionManager.updateCustomActions(
+            listOf(
+                BvMediaSessionManager.CustomActionSpec(
+                    id = BvMediaSessionManager.ACTION_TOGGLE_DANMAKU,
+                    label = if (playerViewModel.showDanmaku) "弹幕开" else "弹幕关",
+                    active = playerViewModel.showDanmaku,
+                )
+            )
         )
     }
 
@@ -614,6 +751,7 @@ fun VideoPlayerV3Screen(
             enableSponsorBlock = prefsSnapshot.enableSponsorBlock,
             sponsorBlockAutoSkipCategories = prefsSnapshot.sponsorBlockAutoSkipCategories,
             showSponsorBlockMarkers = prefsSnapshot.showSponsorBlockMarkers,
+            sponsorBlockShowPoiPrompt = prefsSnapshot.sponsorBlockShowPoiPrompt,
             isLive = playerViewModel.isLive,
             availableLiveQualities = playerViewModel.availableLiveQualities.toList(),
             currentLiveQn = playerViewModel.currentLiveQn,

@@ -220,6 +220,9 @@ fun VideoInfoScreen(
     var proxyArea by remember { mutableStateOf(ProxyArea.MainLand) }
     var intentAid by remember { mutableLongStateOf(0L) }
     var intentCid by remember { mutableLongStateOf(0L) }
+    var autoPlay by remember { mutableStateOf(false) }
+    var intentPartIndex by remember { mutableStateOf<Int?>(null) }
+    var intentStartTimeSec by remember { mutableStateOf<Int?>(null) }
 
     // 首次详情加载被风控拦截时置为 true，验证通过后 VM 重试 loadDetail 时补跑收尾与自动起播
     var pendingDetailPostLoad by remember { mutableStateOf(false) }
@@ -412,6 +415,7 @@ fun VideoInfoScreen(
 
         videoInfoRepository.relatedVideos.clear()
         videoInfoRepository.description = detail.description
+        videoInfoRepository.currentCoverUrl = detail.cover
         videoInfoRepository.tags = detail.tags
         if (!fromSeason) {
             if (Prefs.isLogin) updateFollowingState()
@@ -422,32 +426,50 @@ fun VideoInfoScreen(
                     videoDetailViewModel.relatedVideos.size))
         }
         // 从播放器推荐视频打开时 fromPlayer=true 并显示loading。300m后 fromPlayer改成false，此后从播放器返回详情页，正常显示详情内容
-        //如果是从剧集跳转过来的或设置不显示视频详情，就直接播放 P1
+        //如果是从剧集跳转过来的、Deep Link 投屏直达(autoPlay)或设置不显示视频详情，就直接播放
         // forceShowDetail 时强制显示详情页，用于播放器控制条"详情"按钮
-        if (forceShowDetail || !(fromSeason || !showUGCVideoInfo || fromPlayer)) return@onLoaded
+        if (forceShowDetail || !(fromSeason || !showUGCVideoInfo || fromPlayer || autoPlay)) return@onLoaded
 
         val shouldFinishAfterAutoLaunch = fromPlayer && !Prefs.videoInfoHistoryIncludeFromPlayer
-        val playPart = detail.pages.first()
+        val requestedPart = intentPartIndex?.let { idx -> detail.pages.getOrNull(idx - 1) }
+        val playPart = requestedPart ?: detail.pages.first()
         val targetCid = intentCid.takeIf { it > 0L } ?: playPart.cid
+        val resolvedPage = detail.pages.find { it.cid == targetCid } ?: playPart
 
         if (detail.ugcSeason !== null) {
             val sectionIndex = detail.ugcSeason!!.sections.indexOfFirst { section ->
                 section.episodes.any { it.cid == targetCid || it.pages.any { it.cid == targetCid } }
             }
             updateUgcSeasonSectionVideoList(sectionIndex)
+        } else {
+            val partVideoList = detail.pages.mapIndexed { index, videoPage ->
+                VideoListPart(
+                    aid = detail.aid,
+                    cid = videoPage.cid,
+                    title = detail.title,
+                    partTitle = if (detail.pages.size == 1) "" else videoPage.title,
+                    index = index,
+                    cover = detail.cover,
+                    duration = videoPage.duration,
+                )
+            }
+            videoInfoRepository.videoList.clear()
+            videoInfoRepository.videoList.addAll(partVideoList)
         }
+
+        val explicitSeekMs = intentStartTimeSec?.takeIf { it >= 0 }?.let { it * 1000L }
 
         // 检查Activity是否已经finish，如果已关闭则不启动播放器
         if (!context.isFinishing && !context.isDestroyed) {
             launchPlayerActivity(
                 context = context,
                 avid = detail.aid,
-                cid = targetCid,
+                cid = resolvedPage.cid,
                 title = detail.title,
-                partTitle = detail.pages.find { it.cid == targetCid }!!.title,
-                played = if (targetCid == lastPlayedCid) lastPlayedTime * 1000 else 0,
+                partTitle = if (detail.pages.size == 1) "" else resolvedPage.title,
+                played = if (explicitSeekMs != null) 0 else if (resolvedPage.cid == lastPlayedCid) lastPlayedTime * 1000 else 0,
                 fromSeason = fromSeason,
-                isVerticalVideo = detail.pages.find { it.cid == targetCid }!!.dimension.isVertical,
+                isVerticalVideo = resolvedPage.dimension.isVertical,
                 playerIconIdle = detail.playerIcon?.idle ?: "",
                 playerIconMoving = detail.playerIcon?.moving ?: "",
                 play = detail.stat.view,
@@ -458,7 +480,8 @@ fun VideoInfoScreen(
                 upName = detail.author.name,
                 upId = detail.author.mid,
                 upFace = detail.author.face,
-                pubTime = detail.publishDate.formatPubTimeString()
+                pubTime = detail.publishDate.formatPubTimeString(),
+                initialSeekPositionMs = explicitSeekMs,
             )
         }
         if (shouldFinishAfterAutoLaunch) {
@@ -487,6 +510,9 @@ fun VideoInfoScreen(
             fromSeason = intent.getBooleanExtra("fromSeason", false)
             fromPlayer = intent.getBooleanExtra("fromPlayer", false)
             forceShowDetail = intent.getBooleanExtra("forceShowDetail", false)
+            autoPlay = intent.getBooleanExtra("autoPlay", false)
+            intentPartIndex = intent.getIntExtra("partIndex", 0).takeIf { it > 0 }
+            intentStartTimeSec = intent.getIntExtra("startTimeSec", -1).takeIf { it >= 0 }
             proxyArea = ProxyArea.entries[intent.getIntExtra("proxy_area", 0)]
             //获取视频信息
             screenScope.launch(Dispatchers.IO) {

@@ -15,7 +15,11 @@ enum class SponsorBlockCategory(
     Interaction("interaction", "三连提醒", "三连提醒", 0xFFCC00FFL),
     Preview("preview", "预告/回顾", "预告片段", 0xFF008FD6L),
     Filler("filler", "水时长/闲聊", "闲聊片段", 0xFF9B59FFL),
-    MusicOfftopic("music_offtopic", "非音乐部分", "非音乐部分", 0xFFFF9900L);
+    MusicOfftopic("music_offtopic", "非音乐部分", "非音乐部分", 0xFFFF9900L),
+    PoiHighlight("poi_highlight", "高能时刻", "高能时刻", 0xFFFF1684L);
+
+    val isPoi: Boolean
+        get() = this == PoiHighlight
 
     companion object {
         fun fromApiName(name: String): SponsorBlockCategory? =

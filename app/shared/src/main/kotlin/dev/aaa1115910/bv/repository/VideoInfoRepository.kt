@@ -17,6 +17,7 @@ class VideoInfoRepository {
     val relatedVideos = mutableListOf<VideoCardData>()
     val preloadedVideoList = mutableListOf<VideoCardData>()
     var description: String = ""
+    var currentCoverUrl: String = ""
     var tags: List<Tag> = emptyList()
     var lastPreloadedVideoIndex = 0
     var interactivePlaybackContext: InteractivePlaybackContext? = null
