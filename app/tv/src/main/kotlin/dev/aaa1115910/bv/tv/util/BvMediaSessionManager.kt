@@ -1,16 +1,19 @@
 package dev.aaa1115910.bv.tv.util
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaDescription
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.KeyEvent
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -79,18 +82,50 @@ class BvMediaSessionManager(
     private var lastCanSkipNext: Boolean = false
     private var lastCanSkipPrevious: Boolean = false
 
+    private fun isBluetoothAvrcpController(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        val info = runCatching { session.currentControllerInfo }.getOrNull() ?: return false
+        return info.uid == BLUETOOTH_UID ||
+            info.packageName == "com.android.bluetooth" ||
+            info.packageName == "com.google.android.bluetooth"
+    }
+
     init {
         session.setCallback(
             object : MediaSession.Callback() {
+                override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                    if (isBluetoothAvrcpController()) {
+                        @Suppress("DEPRECATION")
+                        val keyEvent = mediaButtonIntent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                        val keyCode = keyEvent?.keyCode
+                        if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE ||
+                            keyCode == KeyEvent.KEYCODE_MEDIA_STOP ||
+                            keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                        ) {
+                            Log.i(TAG, "Ignoring Bluetooth AVRCP media button keyCode=$keyCode")
+                            return true
+                        }
+                    }
+                    return super.onMediaButtonEvent(mediaButtonIntent)
+                }
+
                 override fun onPlay() {
                     if (!released) this@BvMediaSessionManager.onPlay()
                 }
 
                 override fun onPause() {
+                    if (isBluetoothAvrcpController()) {
+                        Log.i(TAG, "Ignoring Bluetooth AVRCP onPause")
+                        return
+                    }
                     if (!released) this@BvMediaSessionManager.onPause()
                 }
 
                 override fun onStop() {
+                    if (isBluetoothAvrcpController()) {
+                        Log.i(TAG, "Ignoring Bluetooth AVRCP onStop")
+                        return
+                    }
                     if (!released) this@BvMediaSessionManager.onPause()
                 }
 
@@ -462,6 +497,7 @@ class BvMediaSessionManager(
 
         private const val TAG = "BvMediaSession"
         private const val SESSION_TAG = "BvVideoPlayer"
+        private const val BLUETOOTH_UID = 1002
         private const val MIN_SPEED = 0.25f
         private const val MAX_SPEED = 4.0f
         private const val MAX_ARTWORK_DIM_PX = 512
