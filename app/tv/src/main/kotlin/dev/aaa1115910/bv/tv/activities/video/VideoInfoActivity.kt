@@ -24,7 +24,10 @@ class VideoInfoActivity : ComponentActivity() {
             fromSeason: Boolean = false,
             fromPlayer: Boolean = false,
             forceShowDetail: Boolean = false,
-            proxyArea: ProxyArea = ProxyArea.MainLand
+            proxyArea: ProxyArea = ProxyArea.MainLand,
+            autoPlay: Boolean = false,
+            partIndex: Int? = null,
+            startTimeSec: Int? = null,
         ) {
             context.startActivity(
                 Intent(context, VideoInfoActivity::class.java).apply {
@@ -34,6 +37,9 @@ class VideoInfoActivity : ComponentActivity() {
                     putExtra("fromPlayer", fromPlayer)
                     putExtra("forceShowDetail", forceShowDetail)
                     putExtra("proxy_area", proxyArea.ordinal)
+                    putExtra("autoPlay", autoPlay)
+                    partIndex?.let { putExtra("partIndex", it) }
+                    startTimeSec?.let { putExtra("startTimeSec", it) }
                 }
             )
         }

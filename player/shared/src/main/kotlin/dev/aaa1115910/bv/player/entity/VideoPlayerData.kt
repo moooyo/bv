@@ -151,6 +151,7 @@ data class VideoPlayerConfigData(
     val enableSponsorBlock: Boolean = false,
     val sponsorBlockAutoSkipCategories: Set<SponsorBlockCategory> = emptySet(),
     val showSponsorBlockMarkers: Boolean = true,
+    val sponsorBlockShowPoiPrompt: Boolean = true,
     val isLive: Boolean = false,
     val availableLiveQualities: List<Pair<Int, String>> = emptyList(),
     val currentLiveQn: Int = 0,

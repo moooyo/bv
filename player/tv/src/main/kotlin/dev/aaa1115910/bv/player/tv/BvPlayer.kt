@@ -210,11 +210,15 @@ fun BvPlayer(
     var skipEdTipText by remember { mutableStateOf("即将跳过片尾") }
     var processedClipIndices by remember { mutableStateOf(setOf<Int>()) }
 
-    // 空降助手（SponsorBlock）跳过状态
+    // 空降助手（SponsorBlock）跳过、撤销与高能时刻 (POI) 状态
     var showSponsorSkipTip by remember { mutableStateOf(false) }
     var sponsorSkipTipText by remember { mutableStateOf("") }
     var sponsorSkipTipJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var lastSkippedSponsorStartMs by remember { mutableStateOf<Long?>(null) }
     var processedSponsorSegmentIds by remember { mutableStateOf(setOf<String>()) }
+    var activePoiSegment by remember { mutableStateOf<dev.aaa1115910.bv.player.entity.SponsorBlockSegment?>(null) }
+    var poiTipDismissed by remember { mutableStateOf(false) }
+    var poiTipJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // 使用 rememberUpdatedState 来跟踪 clipInfoList 和 skipPgcIntroOutro 的最新值
     // 这样可以在非 Composable 上下文（定时器回调）中读取到最新值
@@ -235,6 +239,46 @@ fun BvPlayer(
         sponsorSkipTipJob?.cancel()
         sponsorSkipTipJob = null
         showSponsorSkipTip = false
+        lastSkippedSponsorStartMs = null
+        poiTipJob?.cancel()
+        poiTipJob = null
+        activePoiSegment = null
+        poiTipDismissed = false
+    }
+
+    LaunchedEffect(
+        videoPlayerConfigData.sponsorBlockSegments,
+        videoPlayerConfigData.currentVideoCid,
+        videoPlayerConfigData.enableSponsorBlock,
+        videoPlayerConfigData.sponsorBlockShowPoiPrompt,
+        showBackToHistory,
+        showSponsorSkipTip,
+        isPlaying,
+    ) {
+        if (
+            videoPlayerConfigData.enableSponsorBlock &&
+            videoPlayerConfigData.sponsorBlockShowPoiPrompt &&
+            !videoPlayerConfigData.isLive &&
+            isPlaying &&
+            !poiTipDismissed &&
+            !showBackToHistory &&
+            !showSponsorSkipTip &&
+            activePoiSegment == null
+        ) {
+            val currentPos = videoPlayer.currentPosition.coerceAtLeast(0L)
+            val poi = videoPlayerConfigData.sponsorBlockSegments.firstOrNull { seg ->
+                seg.category.isPoi && seg.startMs > currentPos + 5_000L
+            }
+            if (poi != null) {
+                activePoiSegment = poi
+                poiTipJob?.cancel()
+                poiTipJob = scope.launch(Dispatchers.Main) {
+                    delay(8_000)
+                    activePoiSegment = null
+                    poiTipDismissed = true
+                }
+            }
+        }
     }
 
     // 跳过片头片尾与空降助手检测任务
@@ -246,7 +290,8 @@ fun BvPlayer(
             isPlaying
         ) {
             val matched = currentSponsorBlockSegments.firstOrNull { segment ->
-                segment.uuid !in processedSponsorSegmentIds &&
+                !segment.category.isPoi &&
+                    segment.uuid !in processedSponsorSegmentIds &&
                     segment.category in currentSponsorAutoSkipCategories &&
                     positionMs >= segment.startMs &&
                     positionMs < (segment.endMs - 500L)
@@ -273,13 +318,20 @@ fun BvPlayer(
                     lastReportedDurationMs.set(dur)
                     currentOnPlaybackStateChange(true, false, targetMs, dur, bufPos)
 
+                    // Dismiss any POI prompt while showing undo tip to prevent overlapping bottom-left banners
+                    poiTipJob?.cancel()
+                    poiTipJob = null
+                    activePoiSegment = null
+
                     val sec = matched.durationSec.coerceAtLeast(1)
-                    sponsorSkipTipText = "空降成功 · 已跳过${matched.category.skipTipLabel} (${sec}s)"
+                    lastSkippedSponsorStartMs = matched.startMs
+                    sponsorSkipTipText = "空降成功 · 已跳过${matched.category.skipTipLabel} (${sec}s) · 按左键撤销"
                     showSponsorSkipTip = true
                     sponsorSkipTipJob?.cancel()
                     sponsorSkipTipJob = launch {
-                        delay(3_000)
+                        delay(5_000)
                         showSponsorSkipTip = false
+                        lastSkippedSponsorStartMs = null
                     }
                 }
             }
@@ -337,6 +389,12 @@ fun BvPlayer(
         danmakuConfig = newConfig
         danmakuView.setConfig(newConfig)
         logger.info { "Update danmaku config: $newConfig" }
+    }
+
+    LaunchedEffect(videoPlayerConfigData.showDanmaku) {
+        if (danmakuConfig.enabled != videoPlayerConfigData.showDanmaku) {
+            applyDanmakuConfig(danmakuConfig.copy(enabled = videoPlayerConfigData.showDanmaku))
+        }
     }
 
     val syncDanmakuConfig: () -> Unit = {
@@ -797,6 +855,57 @@ fun BvPlayer(
                 hideBackToHistoryTimer?.cancel()
                 hideBackToHistoryTimer = null
             },
+            canUndoSponsorSkip = showSponsorSkipTip && lastSkippedSponsorStartMs != null,
+            onUndoSponsorSkip = {
+                val restoreMs = lastSkippedSponsorStartMs
+                if (restoreMs != null) {
+                    lastSkippedSponsorStartMs = null
+                    videoPlayer.seekTo(restoreMs)
+                    danmakuView.notifySeek(restoreMs)
+                    seekState.position = restoreMs
+                    if (!videoPlayer.isPlaying) {
+                        videoPlayer.start()
+                    }
+                    reportPlaybackState(overridePositionMs = restoreMs)
+                    sponsorSkipTipText = "已撤销跳过"
+                    showSponsorSkipTip = true
+                    sponsorSkipTipJob?.cancel()
+                    sponsorSkipTipJob = scope.launch(Dispatchers.Main) {
+                        delay(2_000)
+                        showSponsorSkipTip = false
+                    }
+                }
+            },
+            showPoiHighlightTip = activePoiSegment != null && !showBackToHistory && !showSponsorSkipTip,
+            onJumpToPoiHighlight = {
+                val poi = activePoiSegment
+                if (poi != null) {
+                    poiTipJob?.cancel()
+                    poiTipJob = null
+                    activePoiSegment = null
+                    poiTipDismissed = true
+                    videoPlayer.seekTo(poi.startMs)
+                    danmakuView.notifySeek(poi.startMs)
+                    seekState.position = poi.startMs
+                    if (!videoPlayer.isPlaying) {
+                        videoPlayer.start()
+                    }
+                    reportPlaybackState(overridePositionMs = poi.startMs)
+                    sponsorSkipTipText = "已空降高能时刻 (${poi.startMs.formatHourMinSec()})"
+                    showSponsorSkipTip = true
+                    sponsorSkipTipJob?.cancel()
+                    sponsorSkipTipJob = scope.launch(Dispatchers.Main) {
+                        delay(2_500)
+                        showSponsorSkipTip = false
+                    }
+                }
+            },
+            onDismissPoiHighlightTip = {
+                poiTipJob?.cancel()
+                poiTipJob = null
+                activePoiSegment = null
+                poiTipDismissed = true
+            },
             onPlayNewVideo = {
                 if (!videoPlayerConfigData.incognitoMode && !videoPlayerConfigData.isLive) sendHeartbeat(scope, false)
                 //playerViewModel.partTitle = it.title
@@ -1030,6 +1139,13 @@ fun BvPlayer(
                     modifier = Modifier.align(Alignment.BottomStart),
                     show = true,
                     text = sponsorSkipTipText
+                )
+            } else if (activePoiSegment != null && !showBackToHistory) {
+                val poi = activePoiSegment!!
+                SkipTip(
+                    modifier = Modifier.align(Alignment.BottomStart),
+                    show = true,
+                    text = "高能时刻 ${poi.startMs.formatHourMinSec()} · 按确认键空降"
                 )
             }
         }

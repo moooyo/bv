@@ -10,10 +10,15 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Fetches community skip segments from Re:BilibiliSponsorBlock (BiliFlashDrop)
@@ -21,6 +26,8 @@ import java.security.MessageDigest
  */
 object SponsorBlockRepository {
     private val logger = KotlinLogging.logger { }
+
+    private const val SERVER_LIST_URL = "https://nkbe.top/bilisponsorblock/servers.v4.json"
 
     // Official Re:BilibiliSponsorBlock primary nodes + verified low-latency mirrors
     // (sourced from BilibiliSponsorBlock/server_list schema v4).
@@ -39,6 +46,12 @@ object SponsorBlockRepository {
         ignoreUnknownKeys = true
         isLenient = true
     }
+
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val serverListRefreshStarted = AtomicBoolean(false)
+
+    @Volatile
+    private var activeServers: List<String> = defaultServers
 
     private val client by lazy {
         HttpClient(OkHttp) {
@@ -65,6 +78,18 @@ object SponsorBlockRepository {
     }
 
     @Serializable
+    internal data class ServerListV4Dto(
+        val schemaVersion: Int = 0,
+        val servers: List<ServerNodeDto> = emptyList(),
+    )
+
+    @Serializable
+    internal data class ServerNodeDto(
+        val url: String = "",
+        val role: String = "",
+    )
+
+    @Serializable
     internal data class HashedVideoSegmentsDto(
         val videoID: String = "",
         val segments: List<SegmentDto> = emptyList(),
@@ -84,12 +109,53 @@ object SponsorBlockRepository {
         val trimmedBvid = bvid.trim()
         if (trimmedBvid.isEmpty()) return emptyList()
 
+        triggerServerListRefreshOnce()
+
         val hashPrefix = sha256Prefix4(trimmedBvid)
         val cached = getCached(hashPrefix)
         val videos = cached ?: fetchPrefixFromNodes(hashPrefix)?.also { putCached(hashPrefix, it) }
             ?: return emptyList()
 
         return filterSegmentsForVideo(videos, trimmedBvid, cid)
+    }
+
+    internal fun parseServerListV4(body: String): List<String> {
+        if (body.isBlank()) return emptyList()
+        val parsed = runCatching { json.decodeFromString<ServerListV4Dto>(body) }.getOrNull()
+            ?: return emptyList()
+        val primary = mutableListOf<String>()
+        val others = mutableListOf<String>()
+        for (node in parsed.servers) {
+            val cleaned = node.url.trim().trimEnd('/')
+            if (!cleaned.startsWith("https://") || cleaned.length <= "https://".length) continue
+            if (node.role.equals("primary", ignoreCase = true)) {
+                primary.add(cleaned)
+            } else {
+                others.add(cleaned)
+            }
+        }
+        return (primary + others).distinct()
+    }
+
+    private fun triggerServerListRefreshOnce() {
+        if (!serverListRefreshStarted.compareAndSet(false, true)) return
+        refreshScope.launch {
+            runCatching {
+                val response = client.get(SERVER_LIST_URL) {
+                    header("User-Agent", "BV/SponsorBlock")
+                }
+                if (response.status == HttpStatusCode.OK) {
+                    val discovered = parseServerListV4(response.bodyAsText())
+                    if (discovered.isNotEmpty()) {
+                        val merged = (defaultServers + discovered).distinct()
+                        activeServers = merged
+                        logger.info { "Refreshed SponsorBlock server list: ${merged.size} nodes" }
+                    }
+                }
+            }.onFailure {
+                logger.debug { "SponsorBlock server list refresh skipped: ${it.message}" }
+            }
+        }
     }
 
     internal fun sha256Prefix4(value: String): String {
@@ -118,13 +184,24 @@ object SponsorBlockRepository {
 
         return matched.segments
             .asSequence()
-            .filter { it.actionType.equals("skip", ignoreCase = true) }
             .mapNotNull { dto ->
+                val isSkip = dto.actionType.equals("skip", ignoreCase = true)
+                val isPoi = dto.actionType.equals("poi", ignoreCase = true)
+                if (!isSkip && !isPoi) return@mapNotNull null
+
                 val category = SponsorBlockCategory.fromApiName(dto.category) ?: return@mapNotNull null
+                if (isPoi && !category.isPoi) return@mapNotNull null
+                if (isSkip && category.isPoi) return@mapNotNull null
+
                 if (dto.segment.size < 2) return@mapNotNull null
                 val startMs = (dto.segment[0] * 1000.0).toLong().coerceAtLeast(0L)
-                val endMs = (dto.segment[1] * 1000.0).toLong()
-                if (endMs - startMs < MIN_SEGMENT_DURATION_MS) return@mapNotNull null
+                val endMs = if (isPoi) {
+                    startMs
+                } else {
+                    (dto.segment[1] * 1000.0).toLong().also { end ->
+                        if (end - startMs < MIN_SEGMENT_DURATION_MS) return@mapNotNull null
+                    }
+                }
 
                 val segmentCid = dto.cid?.trim()?.takeIf { it.isNotEmpty() }?.toLongOrNull()?.takeIf { it > 0L }
                 if (segmentCid != null && cid > 0L && segmentCid != cid) return@mapNotNull null
@@ -162,11 +239,13 @@ object SponsorBlockRepository {
     }
 
     private suspend fun fetchPrefixFromNodes(hashPrefix: String): List<HashedVideoSegmentsDto>? {
-        val start = preferredServerIndex
-        val count = defaultServers.size
+        val servers = activeServers
+        val count = servers.size
+        if (count == 0) return null
+        val start = preferredServerIndex.coerceIn(0, count - 1)
         for (offset in 0 until count) {
             val index = (start + offset) % count
-            val baseUrl = defaultServers[index]
+            val baseUrl = servers[index]
             val url = "$baseUrl/api/skipSegments/$hashPrefix"
             try {
                 val response = client.get(url) {

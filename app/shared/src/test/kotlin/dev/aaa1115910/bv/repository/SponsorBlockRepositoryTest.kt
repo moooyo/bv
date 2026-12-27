@@ -29,7 +29,7 @@ class SponsorBlockRepositoryTest {
                   {"UUID": "s-any-cid", "category": "interaction", "actionType": "skip", "cid": "", "segment": [60.0, 65.0]},
                   {"UUID": "s-mute", "category": "sponsor", "actionType": "mute", "cid": "564881041", "segment": [40.0, 50.0]},
                   {"UUID": "s-too-short", "category": "intro", "actionType": "skip", "cid": "564881041", "segment": [1.0, 1.2]},
-                  {"UUID": "s-unknown", "category": "poi_highlight", "actionType": "poi", "cid": "564881041", "segment": [5.0, 5.0]}
+                  {"UUID": "s-poi", "category": "poi_highlight", "actionType": "poi", "cid": "564881041", "segment": [5.5, 5.5]}
                 ]
               }
             ]
@@ -38,16 +38,41 @@ class SponsorBlockRepositoryTest {
         val parsed = SponsorBlockRepository.parseHashedResponse(raw)
         val segments = SponsorBlockRepository.filterSegmentsForVideo(parsed, "BV1bY4y1v7Mb", 564881041L)
 
-        assertEquals(3, segments.size)
-        assertEquals("s-sponsor", segments[0].uuid)
-        assertEquals(SponsorBlockCategory.Sponsor, segments[0].category)
-        assertEquals(18_913L, segments[0].startMs)
-        assertEquals(32_876L, segments[0].endMs)
+        assertEquals(4, segments.size)
+        assertEquals("s-poi", segments[0].uuid)
+        assertEquals(SponsorBlockCategory.PoiHighlight, segments[0].category)
+        assertEquals(5_500L, segments[0].startMs)
+        assertEquals(5_500L, segments[0].endMs)
 
-        assertEquals("s-any-cid", segments[1].uuid)
-        assertEquals(SponsorBlockCategory.Interaction, segments[1].category)
+        assertEquals("s-sponsor", segments[1].uuid)
+        assertEquals(SponsorBlockCategory.Sponsor, segments[1].category)
+        assertEquals(18_913L, segments[1].startMs)
+        assertEquals(32_876L, segments[1].endMs)
 
-        assertEquals("s-outro", segments[2].uuid)
-        assertEquals(SponsorBlockCategory.Outro, segments[2].category)
+        assertEquals("s-any-cid", segments[2].uuid)
+        assertEquals(SponsorBlockCategory.Interaction, segments[2].category)
+
+        assertEquals("s-outro", segments[3].uuid)
+        assertEquals(SponsorBlockCategory.Outro, segments[3].category)
+    }
+
+    @Test
+    fun parsesOfficialServerListV4PrioritizingPrimaryNodes() {
+        val raw = """
+            {
+              "schemaVersion": 4,
+              "servers": [
+                {"url": "https://mirror.example.com/", "role": "mirror"},
+                {"url": "https://primary.example.com", "role": "primary"},
+                {"url": "http://insecure.example.com", "role": "mirror"},
+                {"url": "https://primary.example.com/", "role": "primary"}
+              ]
+            }
+        """.trimIndent()
+
+        assertEquals(
+            listOf("https://primary.example.com", "https://mirror.example.com"),
+            SponsorBlockRepository.parseServerListV4(raw),
+        )
     }
 }

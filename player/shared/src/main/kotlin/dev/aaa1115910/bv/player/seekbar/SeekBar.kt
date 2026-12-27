@@ -228,15 +228,26 @@ fun SeekBar(
         if (duration > 0L && sponsorSegments.isNotEmpty()) {
             sponsorSegments.forEach { segment ->
                 val startX = (size.width * (segment.startMs / safeDuration)).coerceIn(0f, size.width)
-                val endX = (size.width * (segment.endMs / safeDuration)).coerceIn(startX, size.width)
-                val drawEndX = max(endX, (startX + 2f).coerceAtMost(size.width))
-                drawLine(
-                    color = Color(segment.category.colorArgb).copy(alpha = 0.85f),
-                    start = Offset(startX, center.y),
-                    end = Offset(drawEndX, center.y),
-                    strokeWidth = strokeWidthPx,
-                    cap = StrokeCap.Butt
-                )
+                if (segment.category.isPoi) {
+                    val halfH = (strokeWidthPx * 0.9f).coerceAtLeast(6f)
+                    drawLine(
+                        color = Color(segment.category.colorArgb),
+                        start = Offset(startX, (center.y - halfH).coerceAtLeast(0f)),
+                        end = Offset(startX, (center.y + halfH).coerceAtMost(size.height)),
+                        strokeWidth = 6f,
+                        cap = StrokeCap.Round
+                    )
+                } else {
+                    val endX = (size.width * (segment.endMs / safeDuration)).coerceIn(startX, size.width)
+                    val drawEndX = max(endX, (startX + 2f).coerceAtMost(size.width))
+                    drawLine(
+                        color = Color(segment.category.colorArgb).copy(alpha = 0.85f),
+                        start = Offset(startX, center.y),
+                        end = Offset(drawEndX, center.y),
+                        strokeWidth = strokeWidthPx,
+                        cap = StrokeCap.Butt
+                    )
+                }
             }
         }
     }

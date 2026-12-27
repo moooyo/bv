@@ -106,6 +106,7 @@ fun PlayerSetting(
     var sbSkipInteraction by remember { mutableStateOf(Prefs.sponsorBlockSkipInteraction) }
     var sbSkipOther by remember { mutableStateOf(Prefs.sponsorBlockSkipOther) }
     var sbShowMarkers by remember { mutableStateOf(Prefs.sponsorBlockShowMarkers) }
+    var sbShowPoiPrompt by remember { mutableStateOf(Prefs.sponsorBlockShowPoiPrompt) }
     var showControllerButtonDialog by remember { mutableStateOf(false) }
     var defaultSubtitle by remember { mutableStateOf(Prefs.defaultSubtitle) }
     var defaultLiveCodec by remember { mutableStateOf(Prefs.defaultLiveCodec) }
@@ -451,6 +452,17 @@ fun PlayerSetting(
                         onCheckedChange = {
                             sbShowMarkers = it
                             Prefs.sponsorBlockShowMarkers = it
+                        }
+                    )
+                }
+                item {
+                    SettingSwitchListItem(
+                        title = "空降助手 · 高能时刻空降提示",
+                        supportText = "视频包含社区标注的高能时刻 (POI) 时，提示按确认键一键空降",
+                        checked = sbShowPoiPrompt,
+                        onCheckedChange = {
+                            sbShowPoiPrompt = it
+                            Prefs.sponsorBlockShowPoiPrompt = it
                         }
                     )
                 }

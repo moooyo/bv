@@ -172,6 +172,7 @@ fun SeasonInfoScreen(
             logger.debug { "onClickVideo: [avid=$avid, cid=$cid, epid=$epid, episodeTitle=$episodeTitle, startTime=$startTime]" }
             if (cid != 0L) {
                 videoInfoRepository.description = seasonViewModel.seasonData?.description ?: ""
+                videoInfoRepository.currentCoverUrl = seasonViewModel.seasonData?.cover ?: ""
                 videoInfoRepository.tags = emptyList()
                 launchPlayerActivity(
                     context = context,

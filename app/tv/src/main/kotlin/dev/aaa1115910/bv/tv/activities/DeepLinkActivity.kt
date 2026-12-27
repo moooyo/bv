@@ -65,8 +65,16 @@ class DeepLinkActivity : ComponentActivity() {
 
             when (val resolved = target) {
                 is BilibiliDeepLinkTarget.Video -> {
-                    logger.info { "Opening video deep link aid=${resolved.aid}" }
-                    VideoInfoActivity.actionStart(this@DeepLinkActivity, aid = resolved.aid)
+                    logger.info {
+                        "Opening video deep link aid=${resolved.aid}, part=${resolved.partIndex}, startSec=${resolved.startTimeSec}"
+                    }
+                    VideoInfoActivity.actionStart(
+                        context = this@DeepLinkActivity,
+                        aid = resolved.aid,
+                        autoPlay = true,
+                        partIndex = resolved.partIndex,
+                        startTimeSec = resolved.startTimeSec,
+                    )
                 }
                 is BilibiliDeepLinkTarget.Season -> {
                     logger.info { "Opening season deep link epId=${resolved.epId}, seasonId=${resolved.seasonId}" }
