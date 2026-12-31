@@ -244,12 +244,17 @@ class VideoPlayerV3Activity : ComponentActivity() {
             enableSkipSilence = Prefs.playerSkipSilence,
             enableSwitchCdnOnBuffering = Prefs.playerSwitchCdnOnBuffering,
             audioBalanceLevel = Prefs.playerAudioBalanceLevel,
-            cdnSpeedRecorder = CdnSpeedStore
+            cdnSpeedRecorder = CdnSpeedStore,
+            isLive = intent.getBooleanExtra("isLive", false)
         )
         val videoPlayer = when (Prefs.playerType) {
             PlayerType.Media3 -> ExoPlayerFactory().create(this, options)
         }
         playerViewModel.videoPlayer = videoPlayer
+
+        videoPlayer.onLiveStall = { reason ->
+            playerViewModel.failoverLiveLine(reason)
+        }
         
         videoPlayer.onPlayStateChanged = { isPlaying ->
             if (isPlaying) {

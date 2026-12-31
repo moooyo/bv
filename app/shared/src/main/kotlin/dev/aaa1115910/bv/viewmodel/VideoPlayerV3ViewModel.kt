@@ -156,6 +156,10 @@ class VideoPlayerV3ViewModel(
 
         stopDanmakuSegmentLoading()
 
+        // Cancel in-flight live stream load
+        liveLoadJob?.cancel()
+        liveLoadJob = null
+
         // 清理直播重连任务
         liveRetryJob?.cancel()
         liveRetryJob = null
@@ -297,6 +301,9 @@ class VideoPlayerV3ViewModel(
 
     // 直播流URL过期时间（毫秒时间戳）
     var liveStreamExpiresAt by mutableLongStateOf(0L)
+
+    // In-flight live stream load job
+    private var liveLoadJob: Job? = null
 
     // 直播自动重连
     private var liveRetryJob: Job? = null
@@ -1876,16 +1883,18 @@ class VideoPlayerV3ViewModel(
         liveRetryBackoff.reset()
         var isSwitchRoom = false
         if (liveRoomId != roomId) {
-            // 切换直播间时重置画质和编码为默认值
+            // 切换直播间时重置画质、编码和线路偏好为默认值
             currentLiveQn = 30000
             currentLiveCodec = Prefs.defaultLiveCodec
+            preferredLiveLineIndex = null
             liveRoomId = roomId
             isSwitchRoom = true
         }
-        // 取消之前的重连任务
+        // Cancel previous in-flight load, retry, and refresh jobs
+        liveLoadJob?.cancel()
+        liveLoadJob = null
         liveRetryJob?.cancel()
         liveRetryJob = null
-        // 取消之前的URL刷新任务
         liveUrlRefreshJob?.cancel()
         liveUrlRefreshJob = null
         // 重置刷新失败计数
@@ -1898,7 +1907,7 @@ class VideoPlayerV3ViewModel(
         sponsorBlockJob = null
         sponsorBlockSegments = emptyList()
 
-        viewModelScope.launch(Dispatchers.IO) {
+        liveLoadJob = viewModelScope.launch(Dispatchers.IO) {
             logger.fInfo { "Load live stream with quality: roomId=$roomId, qn=$qn" }
             withContext(Dispatchers.Main) { loadState = RequestState.Doing }
             // 清空上一条内容的调试信息，避免残留点播的清晰度/地址
@@ -1988,6 +1997,34 @@ class VideoPlayerV3ViewModel(
         loadLiveStreamWithQuality(liveRoomId, currentLiveQn)
     }
 
+    private var lastLiveFailoverAtMs: Long = 0L
+
+    /**
+     * Rotates to the next available live CDN line when the current stream stalls
+     * (buffering timeout, frequent rebuffering, or repeated behind-live-window errors).
+     */
+    fun failoverLiveLine(reason: String) {
+        if (!isLive || liveRoomId <= 0) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastLiveFailoverAtMs < 3_000L) return
+        lastLiveFailoverAtMs = now
+
+        val lineCount = availableLiveLines.size
+        if (lineCount > 1) {
+            val nextIndex = (currentLiveLineIndex + 1) % lineCount
+            preferredLiveLineIndex = nextIndex
+            logger.fWarn { "Live stall ($reason): switching CDN line ${currentLiveLineIndex + 1} -> ${nextIndex + 1}/$lineCount" }
+            android.widget.Toast.makeText(
+                BVApp.context,
+                "当前线路卡顿，已自动切换线路 ${nextIndex + 1}/$lineCount",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            logger.fWarn { "Live stall ($reason): reloading live stream URL (single line)" }
+        }
+        loadLiveStreamWithQuality(liveRoomId, currentLiveQn)
+    }
+
     /**
      * 切换直播线路
      * @param lineIndex 目标线路序号
@@ -2035,7 +2072,15 @@ class VideoPlayerV3ViewModel(
                 // 重连时先清除错误状态，让 UI 不再显示错误
                 errorMessage = ""
             }
-            val playInfo = LiveStreamUrlFetcher.fetchLiveStreamUrl(liveRoomId, currentLiveQn, currentLiveCodec, preferredLiveLineIndex)
+            val nextLineIndex = withContext(Dispatchers.Main) {
+                val count = availableLiveLines.size
+                if (count > 1) {
+                    ((currentLiveLineIndex + 1) % count).also { preferredLiveLineIndex = it }
+                } else {
+                    preferredLiveLineIndex
+                }
+            }
+            val playInfo = LiveStreamUrlFetcher.fetchLiveStreamUrl(liveRoomId, currentLiveQn, currentLiveCodec, nextLineIndex)
             if (playInfo == null) {
                 // fetchLiveStreamUrl 内部已判断 liveStatus != 1 并 Toast "主播未开播"
                 // 此时不再继续重试

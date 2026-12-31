@@ -16,6 +16,9 @@ abstract class AbstractVideoPlayer {
     /** 播放/暂停状态变化回调 */
     var onPlayStateChanged: ((Boolean) -> Unit)? = null
 
+    /** Called when a live stream stalls repeatedly or times out in buffering so caller can rotate CDN line. */
+    var onLiveStall: ((String) -> Unit)? = null
+
     /** 标记是否处于后台/生命周期过渡期，用于抑制 Surface 相关的非致命错误 */
     @Volatile
     var isInBackground: Boolean = false

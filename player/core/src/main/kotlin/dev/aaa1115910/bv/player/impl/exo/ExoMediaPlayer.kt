@@ -34,8 +34,10 @@ import dev.aaa1115910.bv.player.cdn.BufferingAction
 import dev.aaa1115910.bv.player.cdn.CdnFailoverDataSourceFactory
 import dev.aaa1115910.bv.player.cdn.ContainerRecoveryPolicy
 import dev.aaa1115910.bv.player.cdn.FrequentBufferingDetector
+import dev.aaa1115910.bv.player.cdn.LiveStallDetector
 import dev.aaa1115910.bv.player.cdn.MediaResponseGuardInterceptor
 import dev.aaa1115910.bv.player.cdn.RecoveryStep
+import java.util.concurrent.TimeUnit
 import dev.aaa1115910.bv.player.entity.AudioBalanceLevel
 import dev.aaa1115910.bv.player.entity.AudioLoudness
 import dev.aaa1115910.bv.util.formatHourMinSec
@@ -68,6 +70,12 @@ private const val SINGLE_BUFFERING_TIMEOUT_MS = 12_000L
 /** 快进/快退之后多久内的缓冲算「这次 seek 引起的」，不计入。 */
 private const val SEEK_BUFFERING_GRACE_MS = 3_000L
 
+/** Live HLS single-stretch buffering timeout before rotating to the next CDN line. */
+private const val LIVE_BUFFERING_TIMEOUT_MS = 8_000L
+private const val LIVE_BUFFER_FOR_PLAYBACK_MS = 1_000
+private const val LIVE_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 1_500
+private const val LIVE_MAX_BUFFER_MS = 8_000
+
 @OptIn(UnstableApi::class)
 class ExoMediaPlayer(
     private val context: Context,
@@ -96,6 +104,8 @@ class ExoMediaPlayer(
 
     private val bufferingTimeoutHandler = Handler(Looper.getMainLooper())
     private val bufferingTimeoutCheck = Runnable { onBufferingTimeout() }
+    private val liveStallDetector = LiveStallDetector(singleBufferingTimeoutMs = LIVE_BUFFERING_TIMEOUT_MS)
+    private val liveStallTimeoutCheck = Runnable { onLiveStallTimeout() }
 
     /**
      * 复用 [OkHttpUtil] 的自定义 TrustManager 与连接池，额外挂上 Range 校验拦截器。
@@ -106,6 +116,12 @@ class ExoMediaPlayer(
         OkHttpDataSource.Factory(
             OkHttpUtil.generateCustomSslOkHttpClient(context)
                 .newBuilder()
+                .apply {
+                    if (options.isLive) {
+                        connectTimeout(6, TimeUnit.SECONDS)
+                        readTimeout(8, TimeUnit.SECONDS)
+                    }
+                }
                 .addInterceptor(MediaResponseGuardInterceptor())
                 .build()
         ).apply {
@@ -116,6 +132,7 @@ class ExoMediaPlayer(
     private val volumeBalanceProcessor = VolumeBalanceAudioProcessor(options.audioBalanceLevel)
 
     init {
+        isLive = options.isLive
         initPlayer()
     }
 
@@ -139,13 +156,23 @@ class ExoMediaPlayer(
 
         // 创建智能缓冲策略，根据设备性能和视频质量动态调整
         val bufferConfig = calculateSmartBufferConfig()
+        val bufferForPlaybackMs = if (isLive) {
+            LIVE_BUFFER_FOR_PLAYBACK_MS
+        } else {
+            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS
+        }
+        val bufferForPlaybackAfterRebufferMs = if (isLive) {
+            LIVE_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+        } else {
+            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+        }
         val loadControl = DefaultLoadControl.Builder()
             // 动态设置缓冲区大小
             .setBufferDurationsMs(
                 bufferConfig.minBufferMs, // 最小缓冲时间
                 bufferConfig.maxBufferMs, // 最大缓冲时间
-                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS, // 开始播放前的缓冲时间
-                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS // 重新缓冲后的播放缓冲
+                bufferForPlaybackMs, // 开始播放前的缓冲时间
+                bufferForPlaybackAfterRebufferMs // 重新缓冲后的播放缓冲
             )
             // 优先考虑时间阈值还是缓冲大小。true：优先考虑时间阈值
             .setPrioritizeTimeOverSizeThresholds(bufferConfig.prioritizeTime)
@@ -240,7 +267,9 @@ class ExoMediaPlayer(
         val sourceFactory: DataSource.Factory = failoverFactory ?: dataSourceFactory
         val source =
             if (isHls) {
-                HlsMediaSource.Factory(sourceFactory).createMediaSource(mediaItem)
+                HlsMediaSource.Factory(sourceFactory)
+                    .setAllowChunklessPreparation(true)
+                    .createMediaSource(mediaItem)
             } else {
                 ProgressiveMediaSource.Factory(sourceFactory).createMediaSource(mediaItem)
             }
@@ -268,10 +297,12 @@ class ExoMediaPlayer(
     }
 
     override fun pause() {
+        cancelLiveStallWatchdog()
         mPlayer?.pause()
     }
 
     override fun stop() {
+        cancelLiveStallWatchdog()
         mPlayer?.stop()
     }
 
@@ -291,6 +322,8 @@ class ExoMediaPlayer(
 
     override fun release() {
         bufferingTimeoutHandler.removeCallbacks(bufferingTimeoutCheck)
+        bufferingTimeoutHandler.removeCallbacks(liveStallTimeoutCheck)
+        liveStallDetector.reset()
         try {
             mPlayer?.release()
             mMediaSource = null
@@ -334,6 +367,8 @@ class ExoMediaPlayer(
     /** 新建频繁缓冲判定；开关关闭、直播、只有一个候选地址时都不启用。 */
     private fun resetCdnSwitch() {
         bufferingTimeoutHandler.removeCallbacks(bufferingTimeoutCheck)
+        bufferingTimeoutHandler.removeCallbacks(liveStallTimeoutCheck)
+        liveStallDetector.reset()
         bufferingDetector =
             if (options.enableSwitchCdnOnBuffering && !isLive && videoFailoverFactory != null) {
                 FrequentBufferingDetector(
@@ -347,7 +382,42 @@ class ExoMediaPlayer(
             }
     }
 
+    private fun cancelLiveStallWatchdog() {
+        bufferingTimeoutHandler.removeCallbacks(liveStallTimeoutCheck)
+        liveStallDetector.onBufferingCancelled()
+    }
+
+    private fun triggerLiveStallFailover(reason: String) {
+        if (!isLive || isInBackground) return
+        val callback = onLiveStall ?: return
+        bufferingTimeoutHandler.removeCallbacks(liveStallTimeoutCheck)
+        liveStallDetector.reset()
+        Log.w(TAG, "Live stream stalled ($reason), requesting CDN line failover")
+        callback.invoke(reason)
+    }
+
+    private fun onLiveStallTimeout() {
+        if (!isLive || isInBackground || mPlayer?.playWhenReady != true) {
+            cancelLiveStallWatchdog()
+            return
+        }
+        if (liveStallDetector.isTimedOut(SystemClock.elapsedRealtime())) {
+            triggerLiveStallFailover("buffering_timeout")
+        }
+    }
+
     private fun trackBufferingStart() {
+        if (isLive) {
+            if (!isInBackground && mPlayer?.playWhenReady != false) {
+                if (liveStallDetector.onBufferingStart(SystemClock.elapsedRealtime())) {
+                    triggerLiveStallFailover("frequent_buffering")
+                } else {
+                    bufferingTimeoutHandler.removeCallbacks(liveStallTimeoutCheck)
+                    bufferingTimeoutHandler.postDelayed(liveStallTimeoutCheck, LIVE_BUFFERING_TIMEOUT_MS)
+                }
+            }
+            return
+        }
         val detector = bufferingDetector ?: return
         when (detector.onBufferingStart(SystemClock.elapsedRealtime())) {
             BufferingAction.IGNORED -> Unit
@@ -357,7 +427,11 @@ class ExoMediaPlayer(
         }
     }
 
-    private fun trackBufferingEnd() {
+    private fun trackBufferingEnd(ready: Boolean = true) {
+        bufferingTimeoutHandler.removeCallbacks(liveStallTimeoutCheck)
+        if (isLive) {
+            if (ready) liveStallDetector.onReady() else liveStallDetector.onBufferingCancelled()
+        }
         bufferingTimeoutHandler.removeCallbacks(bufferingTimeoutCheck)
         bufferingDetector?.onBufferingEnd()
     }
@@ -400,18 +474,21 @@ class ExoMediaPlayer(
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         when (playbackState) {
-            Player.STATE_IDLE -> mPlayerEventListener?.onIdle()
+            Player.STATE_IDLE -> {
+                cancelLiveStallWatchdog()
+                mPlayerEventListener?.onIdle()
+            }
             Player.STATE_BUFFERING -> {
                 mPlayerEventListener?.onBuffering()
                 trackBufferingStart()
             }
             Player.STATE_READY -> {
                 mPlayerEventListener?.onReady()
-                trackBufferingEnd()
+                trackBufferingEnd(ready = true)
             }
             Player.STATE_ENDED -> {
                 mPlayerEventListener?.onEnd()
-                trackBufferingEnd()
+                trackBufferingEnd(ready = false)
             }
         }
     }
@@ -543,8 +620,13 @@ class ExoMediaPlayer(
     override fun onPlayerError(error: PlaybackException) {
         Log.e(TAG, "onPlayerError: ${errorSummary(error)}", error)
         if (isInBackground) return
-        // HLS 直播落后于直播窗口时，跳转到直播最新位置而非报错
+        // HLS 直播落后于直播窗口时：首次原地跳回最新位置，窗口内连续发生则直接触发换线
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            bufferingTimeoutHandler.removeCallbacks(liveStallTimeoutCheck)
+            if (isLive && onLiveStall != null && liveStallDetector.onBehindLiveWindow(SystemClock.elapsedRealtime())) {
+                triggerLiveStallFailover("behind_live_window")
+                return
+            }
             mPlayer?.let { player ->
                 player.seekToDefaultPosition()
                 player.prepare()
@@ -665,25 +747,25 @@ class ExoMediaPlayer(
         }
         return when (deviceTier) {
             DeviceTier.LOW -> BufferConfig(
-                minBufferMs = if(isLive) 2000 else 7000,   // 7秒最小缓冲
-                maxBufferMs = 11000,  // 11秒最大缓冲
+                minBufferMs = if (isLive) 2000 else 7000,   // 7秒最小缓冲
+                maxBufferMs = if (isLive) LIVE_MAX_BUFFER_MS else 11000,  // 11秒最大缓冲
                 backBufferMs = 0, // 0秒回退缓冲
                 targetBufferBytes = calculateBufferSize(availableMemory, 0.08, 5, 50), // 8%内存，5-50MB
-                prioritizeTime = false // 改为优先大小限制，严格控制内存使用
+                prioritizeTime = isLive // 直播按时间优先，避免字节估算干扰低延迟缓冲
             )
             DeviceTier.MID -> BufferConfig(
-                minBufferMs = if(isLive) 2000 else 11000,  // 11秒最小缓冲
-                maxBufferMs = 16000,  // 16秒最大缓冲
+                minBufferMs = if (isLive) 2000 else 11000,  // 11秒最小缓冲
+                maxBufferMs = if (isLive) LIVE_MAX_BUFFER_MS else 16000,  // 16秒最大缓冲
                 backBufferMs = 0, // 0秒回退缓冲
                 targetBufferBytes = calculateBufferSize(availableMemory, 0.13, 5, 150), // 13%内存，5-150MB
-                prioritizeTime = false
+                prioritizeTime = isLive
             )
             DeviceTier.HIGH -> BufferConfig(
-                minBufferMs = if(isLive) 2000 else 12000,  // 12秒最小缓冲
-                maxBufferMs = 22000,  // 22秒最大缓冲
-                backBufferMs = if(isLive) 0 else 11000, // 11秒回退缓冲
+                minBufferMs = if (isLive) 2000 else 12000,  // 12秒最小缓冲
+                maxBufferMs = if (isLive) LIVE_MAX_BUFFER_MS else 22000,  // 22秒最大缓冲
+                backBufferMs = if (isLive) 0 else 11000, // 11秒回退缓冲
                 targetBufferBytes = calculateBufferSize(availableMemory, 0.18, 10, 300), // 18%内存，10-300MB
-                prioritizeTime = false
+                prioritizeTime = isLive
             )
         }
     }

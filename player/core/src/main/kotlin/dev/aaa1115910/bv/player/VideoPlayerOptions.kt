@@ -19,5 +19,7 @@ data class VideoPlayerOptions(
     /** 音量均衡挡位，播放中可通过 AbstractVideoPlayer.setAudioBalanceLevel 动态调整 */
     val audioBalanceLevel: AudioBalanceLevel = AudioBalanceLevel.Off,
     /** CDN 吞吐样本上报入口，为空时不上报 */
-    val cdnSpeedRecorder: CdnSpeedRecorder? = null
+    val cdnSpeedRecorder: CdnSpeedRecorder? = null,
+    /** Whether the player instance is initialized for live playback (low-latency buffering & failover). */
+    val isLive: Boolean = false
 )
